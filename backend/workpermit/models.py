@@ -3,7 +3,7 @@
 Содержит все необходимые модели для электронного оформление наряд-допуска.
 """
 
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 
 
@@ -114,15 +114,14 @@ class Position(models.Model):
     """Модель должность у пользователя."""
 
     class CategoryPosition(models.TextChoices):
-        ETS = 'engineering and technical staff', 'инженерно-технический работник'
+        ETS = 'ets', 'инженерно-технический работник'
         WORKER = 'worker', 'Рабочий'
 
-    name = models.CharField('Название', max_length=256)
+    name = models.CharField('Название', max_length=256, unique=True)
     category = models.CharField(
         'Категория',
         max_length=256,
         choices=CategoryPosition.choices,
-        default=CategoryPosition.WORKER,
     )
 
     class Meta:
@@ -142,7 +141,6 @@ class RoleWorkPermit(models.Model):
     name = models.CharField('Название', max_length=256)
     position = models.ManyToManyField(
         Position,
-        through='RoleAssignment',
         related_name='role_work_permits',
         verbose_name='Должность'
     )
@@ -158,41 +156,46 @@ class RoleWorkPermit(models.Model):
         return self.name
 
 
-class RoleAssignment(models.Model):
-    """Модель для связи Должности и Роль в наряд-допуске."""
+class CustomUserManager(BaseUserManager):
+    """Менеджер пользователей."""
 
-    position = models.ForeignKey(
-        Position,
-        on_delete=models.PROTECT,
-        related_name='role_assignments',
-        verbose_name='Должность'
-    )
-    role_work_permit = models.ForeignKey(
-        RoleWorkPermit,
-        on_delete=models.PROTECT,
-        related_name='role_assignments',
-        verbose_name='Роль в наряд-допуске'
-    )
+    def _create_user_with_employee(self, uin, password, employee, **extra_fields):
+        if not uin:
+            raise ValueError('ИИН обязателен.')
+        if employee is None:
+            raise ValueError('Пользователь должен быть призяван к сотруднику.')
+        if not isinstance(employee, Employee):
+            employee = Employee.objects.get(pk=employee)
 
-    class Meta:
-        """Мета-класс для настройки модели RoleAssignment."""
+        user = self.model(uin=uin, employee=employee, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
 
-        verbose_name = 'Назначение роль в наряд-допуске'
-        verbose_name_plural = 'Назначение ролей в наряд-допуске'
+    def create_user(self, uin, password=None, employee=None, **extra_fields):
+        extra_fields.setdefault('is_staff', False)
+        extra_fields.setdefault('is_superuser', False)
+        return self._create_user_with_employee(
+            uin, password, employee, **extra_fields
+        )
 
-    def __str__(self):
-        """Возвращает строковое представление назначение роль в наряд-допуске."""
-        return f'{self.position} {self.role_work_permit}'
+    def create_superuser(self, uin, password=None, employee=None, **extra_fields):
+        extra_fields.setdefault('is_staff', True)
+        extra_fields.setdefault('is_superuser', True)
+        extra_fields.setdefault('system_role', CustomUser.SystemRole.ADMIN)
+
+        if extra_fields.get('is_staff') is not True:
+            raise ValueError('У суперпользователя должно быть is_staff=True.')
+        if extra_fields.get('is_superuser') is not True:
+            raise ValueError('У суперпользователя должно быть is_superuser=True.')
+        return self._create_user_with_employee(
+            uin, password, employee, **extra_fields
+        )
 
 
-class User(AbstractUser):
-    """Модель Пользователей унаследован от AbstractUser."""
+class Employee(models.Model):
+    """Модель справочник сотрудников."""
 
-    USERNAME_FIELD = 'uin'
-    REQUIRED_FIELDS = ['first_name', 'last_name']
-
-    username = None
-    email = None
     uin = models.CharField(
         'ИИН',
         max_length=12,
@@ -205,26 +208,82 @@ class User(AbstractUser):
     section = models.ForeignKey(
         Section,
         on_delete=models.PROTECT,
-        related_name='users',
+        related_name='employees',
         verbose_name='Подразделение'
     )
     position = models.ForeignKey(
         Position,
         on_delete=models.PROTECT,
-        related_name='users',
+        related_name='employees',
         verbose_name='Должность'
+    )
+    # is_active = models.BooleanField('Работает', default=True) # на будущее проверка что работник не уволился
+
+
+
+
+class CustomUser(AbstractUser):
+    """Модель Пользователей унаследован от AbstractUser."""
+
+    class SystemRole(models.TextChoices):
+        USER = 'user', 'User'
+        ADMIN = 'admin', 'Admin'
+
+    USERNAME_FIELD = 'uin'
+    REQUIRED_FIELDS = ['employee']
+    objects = CustomUserManager()
+
+    username = None
+    email = None
+    first_name = None
+    last_name = None
+    uin = models.CharField(
+        'ИИН',
+        max_length=12,
+        unique=True, #здесь добавим позже валидаторы
+    )
+    employee = models.OneToOneField(
+        Employee,
+        on_delete=models.PROTECT,
+        related_name='user_account',
+        verbose_name='Сотрудник',
+    )
+    system_role = models.CharField(
+        verbose_name='Роль',
+        max_length=20,
+        choices=SystemRole.choices,
+        default=SystemRole.USER,
     )
 
     class Meta(AbstractUser.Meta):
         """Мета-класс для настройки модели User."""
 
-        ordering = ('last_name',)
         verbose_name = 'Пользователь'
         verbose_name_plural = 'Пользователи'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['uin'],
+                name='unique_uin'
+            )
+        ]
+
+    def get_full_name(self):
+        return f'{self.employee.last_name} {self.employee.first_name}'.strip()
+
+    def get_short_name(self):
+        return self.employee.first_name
 
     def __str__(self):
         """Возвращает строковое представление ФИО пользователя."""
-        return f'{self.last_name} {self.first_name}'
+        return f'{self.employee.last_name} {self.employee.first_name}'
+
+    @property
+    def is_user(self):
+        return self.system_role == self.SystemRole.USER
+
+    @property
+    def is_admin(self):
+        return self.system_role == self.SystemRole.ADMIN or self.is_superuser
 
 
 class WorkPermit(models.Model):
@@ -248,7 +307,7 @@ class WorkPermit(models.Model):
         related_name='work_permits',
         verbose_name='Организация'
     )
-    organization = models.ForeignKey(
+    department = models.ForeignKey(
         Department,
         on_delete=models.PROTECT,
         related_name='work_permits',
@@ -261,25 +320,25 @@ class WorkPermit(models.Model):
         verbose_name='Подразделение'
     )
     permit_holder = models.ForeignKey(
-        User,
+        CustomUser,
         on_delete=models.PROTECT,
         related_name='held_work_permits',
         verbose_name='Производитель работ'
     )
     permit_issuer = models.ForeignKey(
-        User,
+        CustomUser,
         on_delete=models.PROTECT,
         related_name='issued_work_permits',
         verbose_name='Допускающий к работе'
     )
     responsible_manager = models.ForeignKey(
-        User,
+        CustomUser,
         on_delete=models.PROTECT,
         related_name='managed_work_permits',
         verbose_name='Ответственный руководитель'
     )
     permit_approver = models.ForeignKey(
-        User,
+        CustomUser,
         on_delete=models.PROTECT,
         related_name='approved_permits',
         verbose_name='Утверждающее лицо'
@@ -311,7 +370,7 @@ class CrewComposition(models.Model):
         verbose_name='Наряд-допуск'
     )
     user = models.ForeignKey(
-        User,
+        CustomUser,
         on_delete=models.PROTECT,
         related_name='crew_compositions',
         verbose_name='Пользователь'
@@ -346,7 +405,7 @@ class AirAnalysis(models.Model):
         verbose_name='Наряд-допуск'
     )
     laboratory_technician  = models.ForeignKey(
-        User,
+        CustomUser,
         on_delete=models.PROTECT,
         related_name='air_analyses',
         verbose_name='Инженер-лаборант'
