@@ -4,8 +4,10 @@
 в JSON-формат и обратно для REST API.
 """
 
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.utils import timezone
 
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -18,8 +20,11 @@ from workpermit.models import (
     WorkType,
     Position,
     RoleWorkPermit,
-    Employee
+    Employee,
+    CrewComposition,
+    WorkPermit,
 )
+from api.validators import validate_user_is_active
 
 
 User = get_user_model()
@@ -158,6 +163,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
     """Сериалайзер для управление сотрудниками."""
 
     class Meta:
+        """Мета-класс для настройки сериализатора EmployeeSerializer."""
+
         model = Employee
         fields = (
             'id',
@@ -180,6 +187,8 @@ class UserSerializer(serializers.ModelSerializer):
     employee = EmployeeSerializer(read_only=True)
 
     class Meta:
+        """Мета-класс для настройки сериализатора UserSerializer."""
+
         model = User
         fields = (
             'uin',
@@ -195,6 +204,8 @@ class MeSerializer(serializers.ModelSerializer):
     employee = EmployeeSerializer(read_only=True)
 
     class Meta:
+        """Мета-класс для настройки сериализатора MeSerializer."""
+
         model = User
         fields = (
             'uin',
@@ -202,3 +213,130 @@ class MeSerializer(serializers.ModelSerializer):
             'system_role'
         )
         read_only_fields = ('system_role',)
+
+
+class CrewCompositionSerializer(serializers.ModelSerializer):
+    """Сериализатор члена рабочий бригады."""
+
+    def validate_user(self, user):
+        validate_user_is_active(user)
+        return user
+
+    class Meta:
+        """Мета-класс для настройки сериализатора CrewCompositionSerializer."""
+
+        model = CrewComposition
+        fields = (
+            'id',
+            'user',
+            'last_name',
+            'first_name',
+            'middle_name',
+            'organization',
+            'department',
+            'section',
+            'position',
+            'signed_at'
+        )
+        read_only_fields = (
+            'id',
+            'last_name',
+            'first_name',
+            'middle_name',
+            'organization',
+            'department',
+            'section',
+            'position',
+            'signed_at'
+        )
+
+
+class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
+    """Сериализатор создание и обноаление наряд-допуска."""
+
+    crew_compositions = CrewCompositionSerializer(many=True)
+
+    def validate_permit_holder(self, permit_holder):
+        validate_user_is_active(permit_holder)
+        return permit_holder
+
+    def validate_permit_issuer(self, permit_issuer):
+        validate_user_is_active(permit_issuer)
+        return permit_issuer
+
+    def validate_responsible_manager(self, responsible_manager):
+        validate_user_is_active(responsible_manager)
+        return responsible_manager
+
+    def validate_permit_approver(self, permit_approver):
+        validate_user_is_active(permit_approver)
+        return permit_approver
+
+    def validate(self, data): # здесь надо разобраться откуда берутся 
+        def get_value(field): # отличие data['поле'] и data.get('поле') и self.instance.поле
+            if field in data:
+                return data[field]
+            if self.instance is not None:
+                return getattr(self.instance, field)
+            return None
+    
+        start_datetime = get_value('work_start_datetime')
+        end_datetime = get_value('work_end_datetime')
+        permit_holder = get_value('permit_holder')
+        permit_issuer = get_value('permit_issuer')
+
+        if 'work_start_datetime' in data and start_datetime < timezone.now():
+            raise serializers.ValidationError(
+                f'Время {start_datetime} не может быть в прошлом.'
+            )
+        if end_datetime <= start_datetime:
+            raise serializers.ValidationError(
+                f'Время {end_datetime} не может быть больше {start_datetime} работы.'
+            )
+        if permit_holder == permit_issuer:
+            raise serializers.ValidationError(
+                'Допускающий к работе и производитель работ не могут быть одним человеком.'
+            )
+
+        return data
+
+    # здесь нужно написать общий валидатор:
+    #  - даты: начало не в прошлом, окончание позже начала; - сделано
+    #  - отдел принадлежит организации, подразделение принадлежит отделу;
+    #  - производитель и допускающий не совпадают  - сделано
+    #  - обязательные требования вида работ включаются автоматически;
+    #  - в бригаде нет дублей (БП-31);
+    #  - рабочий в эти даты не состоит в другом наряде (7.5).
+
+    class Meta:
+        """Мета-класс для настройки сериализатора WorkPermitCreateUpdateSerializer."""
+        model = WorkPermit
+        fields = (
+            'work_type',
+            'organization',
+            'department',
+            'section',
+            'permit_holder',
+            'permit_issuer',
+            'responsible_manager',
+            'permit_approver',
+            'work_location',
+            'work_description',
+            'work_start_datetime',
+            'work_end_datetime',
+            'air_analysis_mandatory',
+            'fers_mandatory',
+            'grs_mandatory',
+            'another_department_mandatory',
+            'crew_compositions',
+            'number',
+            'creator',
+            'status',
+            'created_at',
+        )
+        read_only_fields = (
+            'number',
+            'creator',
+            'status',
+            'created_at',
+        )

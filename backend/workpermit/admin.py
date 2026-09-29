@@ -1,3 +1,135 @@
-from django.contrib import admin
+"""Регистрация моделей в административной панели Django."""
 
-# Register your models here.
+from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
+from django.contrib.auth.forms import UserChangeForm, UserCreationForm
+
+
+from workpermit.models import (
+    Organization, Department, Section,
+    WorkCategory, WorkType, Position,
+    RoleWorkPermit, Employee, CustomUser
+)
+
+# Надо полностью написать эту часть 
+@admin.register(Organization)
+class OrganizationAdmin(admin.ModelAdmin):
+    list_display = ('name', )
+    list_filter = ('name',)
+
+
+@admin.register(Department)
+class DepartmentAdmin(admin.ModelAdmin):
+    list_display = ('name', 'organization')
+    list_filter = ('organization',)
+    search_fields = ('name', 'organization__name',)
+    list_select_related = ('organization',)
+
+
+@admin.register(Section)
+class SectionAdmin(admin.ModelAdmin):
+    list_display = ('name', 'department')
+    list_filter = ('department', 'department__organization')
+    search_fields = ('name', 'department__name',) 
+    list_select_related = ('department',)
+
+
+@admin.register(WorkCategory)
+class WorkCategoryAdmin(admin.ModelAdmin):
+    list_display = ('name',)
+    search_fields = ('name',) 
+
+
+@admin.register(WorkType)
+class WorkTypeAdmin(admin.ModelAdmin):
+    list_display = (
+        'name',
+        'work_category',
+        'air_analysis_mandatory',
+        'fers_mandatory',
+        'grs_mandatory',
+        'another_department_mandatory',
+    )
+    list_filter = ('work_category',)
+    search_fields = ('name', 'work_category__name',)
+    list_select_related = ('work_category',)
+
+
+@admin.register(Position)
+class PositionAdmin(admin.ModelAdmin):
+    list_display = ('name', 'category')
+    list_filter = ('category',)
+    search_fields = ('name',)
+
+
+@admin.register(RoleWorkPermit)
+class RoleWorkPermitAdmin(admin.ModelAdmin): 
+    list_display = ('name',)
+    search_fields = ('name',)
+    filter_horizontal = ('position',)# здесь надо подумать есть поле position у который 
+    # связь многие ко многим оно правильно
+
+
+@admin.register(Employee)
+class EmployeeAdmin(admin.ModelAdmin):
+    list_display = (
+        'uin',
+        'first_name', 
+        'last_name',
+        'middle_name',
+        'phone',
+        'section',
+        'position',
+        )
+    list_filter = ('position', 'section__department')
+    search_fields = ('uin', 'last_name', 'first_name')
+    list_select_related = ('section', 'position')
+
+
+class CustomUserCreationForm(UserCreationForm):
+    class Meta(UserCreationForm.Meta):
+        model = CustomUser
+        fields = ('uin', 'employee', 'system_role')
+
+
+class CustomUserChangeForm(UserChangeForm):
+    class Meta(UserChangeForm.Meta):
+        model = CustomUser
+        fields = '__all__'
+
+
+@admin.register(CustomUser)
+class CustomUserAdmin(UserAdmin):
+    form = CustomUserChangeForm
+    add_form = CustomUserCreationForm
+    ordering = ('uin',)
+    list_display = (
+        'uin',
+        'employee',
+        'system_role',
+        'is_active',
+    )
+    list_filter = ('system_role', 'is_active')
+    search_fields = (
+        'uin',
+        'employee__last_name',
+        'employee__first_name',
+    )
+    list_select_related = ('employee',)
+    fieldsets = (
+        (None, {'fields': ('uin', 'password')}),
+        ('Сотрудник', {'fields': ('employee', 'system_role')}),
+        ('Права', {'fields': (
+            'is_active', 'is_superuser'
+        )}),
+        ('Даты', {'fields': ('last_login', 'date_joined')}),
+    )
+    add_fieldsets = (
+        (None, {
+            'classes': ('wide',),
+            'fields': (
+                'uin', 'employee', 'system_role',
+                'password1', 'password2'
+            ),
+        }),
+    )

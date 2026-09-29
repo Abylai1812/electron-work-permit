@@ -93,10 +93,10 @@ class WorkType(models.Model):
         related_name='work_types',
         verbose_name='Категория работы'
     )
-    air_analysis_mandatory = models.BooleanField(default=False)
-    fers_mandatory = models.BooleanField(default=False)
-    grs_mandatory = models.BooleanField(default=False)
-    another_department_mandatory = models.BooleanField(default=False)
+    air_analysis_mandatory = models.BooleanField('Анализ воздушной среды', default=False)
+    fers_mandatory = models.BooleanField('ПАСЧ', default=False)
+    grs_mandatory = models.BooleanField('ГСС', default=False)
+    another_department_mandatory = models.BooleanField('Другие организации', default=False)
 
 
     class Meta:
@@ -114,7 +114,7 @@ class Position(models.Model):
     """Модель должность у пользователя."""
 
     class CategoryPosition(models.TextChoices):
-        ETS = 'ets', 'инженерно-технический работник'
+        ETS = 'ets', 'Инженерно-технический работник'
         WORKER = 'worker', 'Рабочий'
 
     name = models.CharField('Название', max_length=256, unique=True)
@@ -163,7 +163,7 @@ class CustomUserManager(BaseUserManager):
         if not uin:
             raise ValueError('ИИН обязателен.')
         if employee is None:
-            raise ValueError('Пользователь должен быть призяван к сотруднику.')
+            raise ValueError('Пользователь должен быть привязан к сотруднику.')
         if not isinstance(employee, Employee):
             employee = Employee.objects.get(pk=employee)
 
@@ -217,9 +217,17 @@ class Employee(models.Model):
         related_name='employees',
         verbose_name='Должность'
     )
-    # is_active = models.BooleanField('Работает', default=True) # на будущее проверка что работник не уволился
+    is_active = models.BooleanField('Работает', default=True) # на будущее проверка что работник не уволился
+    
+    class Meta:
+        """Мета-класс для настройки модели Employee."""
 
+        verbose_name = 'Сотрудник'
+        verbose_name_plural = 'Сотрудники'
 
+    def __str__(self):
+        """Возвращает строковое представление сотрудников."""
+        return f'{self.last_name} {self.first_name} ({self.uin})'
 
 
 class CustomUser(AbstractUser):
@@ -289,12 +297,24 @@ class CustomUser(AbstractUser):
 class WorkPermit(models.Model):
     """Модель Наряд-допуска."""
 
+    class StatusWorkPermit(models.TextChoices):
+        DRAFT = 'draft', 'Черновик'
+
     number = models.CharField(
         max_length=50, 
         unique=True, 
         verbose_name="Номер наряда"
     )
+    creator = models.ForeignKey(
+        CustomUser,
+        on_delete=models.PROTECT,
+        related_name='work_permits',
+        verbose_name='Создатель наряд-допуска'
+    )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
+    status = models.CharField(
+            max_length=30, choices=StatusWorkPermit.choices, default=StatusWorkPermit.DRAFT
+        )
     work_type = models.ForeignKey(
         WorkType,
         on_delete=models.PROTECT,
@@ -347,6 +367,10 @@ class WorkPermit(models.Model):
     work_description = models.TextField('Описание работы')
     work_start_datetime = models.DateTimeField() # валидация надо
     work_end_datetime = models.DateTimeField() # валидация надо
+    air_analysis_mandatory = models.BooleanField('Анализ воздушной среды', default=False)
+    fers_mandatory = models.BooleanField('ПАСЧ', default=False)
+    grs_mandatory = models.BooleanField('ГСС', default=False)
+    another_department_mandatory = models.BooleanField('Другие организации', default=False)
 
 
     class Meta:
