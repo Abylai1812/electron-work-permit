@@ -19,12 +19,13 @@ from api.views import (
     SignUpView,
     UserViewSet,
     LoginView,
-    MeView
+    MeView,
+    WorkPermitViewSet
 )
 
 
 router = DefaultRouter()
-router.register('users', UserViewSet, basename='users')
+router.register(r'users', UserViewSet, basename='users')
 router.register(r'organization', OrganizationViewSet, basename='organization')
 router.register(r'department', DepartmentViewSet, basename='department')
 router.register(r'section', SectionViewSet, basename='section')
@@ -32,7 +33,7 @@ router.register(r'workcategory', WorkCategoryViewSet, basename='workcategory')
 router.register(r'worktype', WorkTypeViewSet, basename='worktype')
 router.register(r'position', PositionViewSet, basename='position')
 router.register(r'roleworkpermit', RoleWorkPermitViewSet, basename='roleworkpermit')
-
+router.register(r'workpermit', WorkPermitViewSet, basename='workpermit')
 
 urlpatterns = [
     path('users/me/', MeView.as_view(), name='me'),

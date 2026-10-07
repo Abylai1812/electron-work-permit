@@ -4,10 +4,9 @@
 в JSON-формат и обратно для REST API.
 """
 
-
+from django.db import transaction
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
-from django.utils import timezone
 
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -23,9 +22,24 @@ from workpermit.models import (
     Employee,
     CrewComposition,
     WorkPermit,
+    CustomUser,
 )
-from api.validators import validate_user_is_active
 
+from api.validators import (
+    validate_user_is_active,
+    validate_membership,
+    validate_no_duplicate_users,
+    validate_start_datetime_not_in_past,
+    validate_end_date_after_start_date,
+    validate_permit_holder_not_issuer,
+    validate_user_is_engineer,
+)
+from api.exception import UniqueNumberError
+from workpermit.utils.services import (
+    create_work_permit_with_crew, 
+    create_crew_compositions_set,
+)
+from workpermit.errors import NumberWorkPermitError
 
 User = get_user_model()
 
@@ -193,9 +207,7 @@ class UserSerializer(serializers.ModelSerializer):
         fields = (
             'uin',
             'employee',
-            'system_role'
         )
-        read_only_fields = ('system_role',)
 
 
 class MeSerializer(serializers.ModelSerializer):
@@ -210,17 +222,11 @@ class MeSerializer(serializers.ModelSerializer):
         fields = (
             'uin',
             'employee',
-            'system_role'
         )
-        read_only_fields = ('system_role',)
 
 
 class CrewCompositionSerializer(serializers.ModelSerializer):
     """Сериализатор члена рабочий бригады."""
-
-    def validate_user(self, user):
-        validate_user_is_active(user)
-        return user
 
     class Meta:
         """Мета-класс для настройки сериализатора CrewCompositionSerializer."""
@@ -250,27 +256,80 @@ class CrewCompositionSerializer(serializers.ModelSerializer):
             'signed_at'
         )
 
+    def validate_user(self, user):
+        validate_user_is_active(user)
+        return user
+
 
 class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
     """Сериализатор создание и обноаление наряд-допуска."""
 
     crew_compositions = CrewCompositionSerializer(many=True)
 
+    class Meta:
+            """Мета-класс для настройки сериализатора WorkPermitCreateUpdateSerializer."""
+            model = WorkPermit
+            fields = (
+                'work_type',
+                'organization',
+                'department',
+                'section',
+                'permit_holder',
+                'permit_issuer',
+                'responsible_manager',
+                'permit_approver',
+                'work_location',
+                'work_description',
+                'work_start_datetime',
+                'work_end_datetime',
+                'air_analysis_mandatory',
+                'fers_mandatory',
+                'grs_mandatory',
+                'another_department_mandatory',
+                'crew_compositions',
+                'number',
+                'creator',
+                'status',
+                'created_at',
+            )
+            read_only_fields = (
+                'number',
+                'creator',
+                'status',
+                'created_at',
+            )
+
+    # здесь нужно написать общий валидатор:
+    #  - даты: начало не в прошлом, окончание позже начала; - сделано
+    #  - отдел принадлежит организации, подразделение принадлежит отделу; - сделано
+    #  - производитель и допускающий не совпадают  - сделано
+    #  - обязательные требования вида работ включаются автоматически;
+    #  - в бригаде нет дублей (БП-31); - сделано
+    #  - рабочий в эти даты не состоит в другом наряде (7.5).
+
     def validate_permit_holder(self, permit_holder):
         validate_user_is_active(permit_holder)
+        validate_user_is_engineer(permit_holder)
         return permit_holder
 
     def validate_permit_issuer(self, permit_issuer):
         validate_user_is_active(permit_issuer)
+        validate_user_is_engineer(permit_issuer)
         return permit_issuer
 
     def validate_responsible_manager(self, responsible_manager):
         validate_user_is_active(responsible_manager)
+        validate_user_is_engineer(responsible_manager)
         return responsible_manager
 
     def validate_permit_approver(self, permit_approver):
         validate_user_is_active(permit_approver)
+        validate_user_is_engineer(permit_approver)
         return permit_approver
+
+    def validate_crew_compositions(self, value):
+        validate_no_duplicate_users(value)
+        return value
 
     def validate(self, data): # здесь надо разобраться откуда берутся 
         def get_value(field): # отличие data['поле'] и data.get('поле') и self.instance.поле
@@ -284,59 +343,36 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         end_datetime = get_value('work_end_datetime')
         permit_holder = get_value('permit_holder')
         permit_issuer = get_value('permit_issuer')
+        organization = get_value('organization')
+        department = get_value('department')
+        section = get_value('section')
 
-        if 'work_start_datetime' in data and start_datetime < timezone.now():
-            raise serializers.ValidationError(
-                f'Время {start_datetime} не может быть в прошлом.'
-            )
-        if end_datetime <= start_datetime:
-            raise serializers.ValidationError(
-                f'Время {end_datetime} не может быть больше {start_datetime} работы.'
-            )
-        if permit_holder == permit_issuer:
-            raise serializers.ValidationError(
-                'Допускающий к работе и производитель работ не могут быть одним человеком.'
-            )
+        validate_membership(department, organization, 'organization')
+        validate_membership(section, department, 'department')
+        validate_start_datetime_not_in_past(data, start_datetime)
+        validate_end_date_after_start_date(end_datetime, start_datetime)
+        validate_permit_holder_not_issuer(permit_holder, permit_issuer)
 
         return data
 
-    # здесь нужно написать общий валидатор:
-    #  - даты: начало не в прошлом, окончание позже начала; - сделано
-    #  - отдел принадлежит организации, подразделение принадлежит отделу;
-    #  - производитель и допускающий не совпадают  - сделано
-    #  - обязательные требования вида работ включаются автоматически;
-    #  - в бригаде нет дублей (БП-31);
-    #  - рабочий в эти даты не состоит в другом наряде (7.5).
+    def create(self, validated_data):
+        try:
+            return create_work_permit_with_crew(validated_data)
+        except NumberWorkPermitError as error:
+            raise UniqueNumberError() from error
 
-    class Meta:
-        """Мета-класс для настройки сериализатора WorkPermitCreateUpdateSerializer."""
-        model = WorkPermit
-        fields = (
-            'work_type',
-            'organization',
-            'department',
-            'section',
-            'permit_holder',
-            'permit_issuer',
-            'responsible_manager',
-            'permit_approver',
-            'work_location',
-            'work_description',
-            'work_start_datetime',
-            'work_end_datetime',
-            'air_analysis_mandatory',
-            'fers_mandatory',
-            'grs_mandatory',
-            'another_department_mandatory',
-            'crew_compositions',
-            'number',
-            'creator',
-            'status',
-            'created_at',
-        )
-        read_only_fields = (
-            'number',
-            'creator',
-            'status',
-            'created_at',
-        )
+    def update(self, instance, validated_data):
+        crew_compositions_data = validated_data.pop('crew_compositions', None)
+        with transaction.atomic():
+            if crew_compositions_data is not None:
+                old_member_ids = set(instance.crew_compositions.values_list('user_id', flat=True))
+                new_member_ids = {item['user'].id for item in crew_compositions_data}
+                delete_id = old_member_ids - new_member_ids
+                append_id = new_member_ids - old_member_ids
+                instance.crew_compositions.filter(user_id__in=delete_id).delete()
+                crew_composition_append_data =  [
+                    item for item in crew_compositions_data if item['user'].id in append_id
+                ]
+                
+                create_crew_compositions_set(instance, crew_composition_append_data)
+            return super().update(instance, validated_data)

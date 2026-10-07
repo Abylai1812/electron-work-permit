@@ -182,7 +182,6 @@ class CustomUserManager(BaseUserManager):
     def create_superuser(self, uin, password=None, employee=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
-        extra_fields.setdefault('system_role', CustomUser.SystemRole.ADMIN)
 
         if extra_fields.get('is_staff') is not True:
             raise ValueError('У суперпользователя должно быть is_staff=True.')
@@ -233,9 +232,9 @@ class Employee(models.Model):
 class CustomUser(AbstractUser):
     """Модель Пользователей унаследован от AbstractUser."""
 
-    class SystemRole(models.TextChoices):
-        USER = 'user', 'User'
-        ADMIN = 'admin', 'Admin'
+    # class SystemRole(models.TextChoices):
+    #     USER = 'user', 'User'
+    #     ADMIN = 'admin', 'Admin'
 
     USERNAME_FIELD = 'uin'
     REQUIRED_FIELDS = ['employee']
@@ -256,12 +255,12 @@ class CustomUser(AbstractUser):
         related_name='user_account',
         verbose_name='Сотрудник',
     )
-    system_role = models.CharField(
-        verbose_name='Роль',
-        max_length=20,
-        choices=SystemRole.choices,
-        default=SystemRole.USER,
-    )
+    # system_role = models.CharField(
+    #     verbose_name='Роль',
+    #     max_length=20,
+    #     choices=SystemRole.choices,
+    #     default=SystemRole.USER,
+    # )
 
     class Meta(AbstractUser.Meta):
         """Мета-класс для настройки модели User."""
@@ -285,13 +284,13 @@ class CustomUser(AbstractUser):
         """Возвращает строковое представление ФИО пользователя."""
         return f'{self.employee.last_name} {self.employee.first_name}'
 
-    @property
-    def is_user(self):
-        return self.system_role == self.SystemRole.USER
+    # @property
+    # def is_user(self):
+    #     return self.system_role == self.SystemRole.USER
 
-    @property
-    def is_admin(self):
-        return self.system_role == self.SystemRole.ADMIN or self.is_superuser
+    # @property
+    # def is_admin(self):
+    #     return self.system_role == self.SystemRole.ADMIN or self.is_superuser
 
 
 class WorkPermit(models.Model):

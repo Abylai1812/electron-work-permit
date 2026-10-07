@@ -14,13 +14,13 @@ from workpermit.models import (
 # Надо полностью написать эту часть 
 @admin.register(Organization)
 class OrganizationAdmin(admin.ModelAdmin):
-    list_display = ('name', )
+    list_display = ('name', 'id')
     list_filter = ('name',)
 
 
 @admin.register(Department)
 class DepartmentAdmin(admin.ModelAdmin):
-    list_display = ('name', 'organization')
+    list_display = ('name', 'organization', 'id')
     list_filter = ('organization',)
     search_fields = ('name', 'organization__name',)
     list_select_related = ('organization',)
@@ -28,7 +28,7 @@ class DepartmentAdmin(admin.ModelAdmin):
 
 @admin.register(Section)
 class SectionAdmin(admin.ModelAdmin):
-    list_display = ('name', 'department')
+    list_display = ('name', 'department', 'id')
     list_filter = ('department', 'department__organization')
     search_fields = ('name', 'department__name',) 
     list_select_related = ('department',)
@@ -89,7 +89,7 @@ class EmployeeAdmin(admin.ModelAdmin):
 class CustomUserCreationForm(UserCreationForm):
     class Meta(UserCreationForm.Meta):
         model = CustomUser
-        fields = ('uin', 'employee', 'system_role')
+        fields = ('uin', 'employee',)
 
 
 class CustomUserChangeForm(UserChangeForm):
@@ -104,12 +104,12 @@ class CustomUserAdmin(UserAdmin):
     add_form = CustomUserCreationForm
     ordering = ('uin',)
     list_display = (
+        'id',
         'uin',
         'employee',
-        'system_role',
         'is_active',
     )
-    list_filter = ('system_role', 'is_active')
+    list_filter = ('is_active',)
     search_fields = (
         'uin',
         'employee__last_name',
@@ -118,17 +118,20 @@ class CustomUserAdmin(UserAdmin):
     list_select_related = ('employee',)
     fieldsets = (
         (None, {'fields': ('uin', 'password')}),
-        ('Сотрудник', {'fields': ('employee', 'system_role')}),
+        ('Сотрудник', {'fields': ('employee',)}),
         ('Права', {'fields': (
             'is_active', 'is_superuser'
         )}),
+        (_('Permissions'),{
+            'fields': ('is_active', 'is_staff', 'groups')
+        }),
         ('Даты', {'fields': ('last_login', 'date_joined')}),
     )
     add_fieldsets = (
         (None, {
             'classes': ('wide',),
             'fields': (
-                'uin', 'employee', 'system_role',
+                'uin', 'employee',
                 'password1', 'password2'
             ),
         }),

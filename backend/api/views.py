@@ -18,7 +18,7 @@ from workpermit.models import (
     WorkType,
     Position,
     RoleWorkPermit,
-    CustomUser,
+    WorkPermit
 )
 from api.serializers import (
     OrganizationSerializer,
@@ -31,14 +31,16 @@ from api.serializers import (
     SignUpSerializer,
     LoginSerializer,
     MeSerializer,
-    UserSerializer
+    UserSerializer,
+    WorkPermitCreateUpdateSerializer
 )
+from api.permissions import IsEngineer, IsCreatorOrReadOnly
 
 
 User = get_user_model()
 
 
-class OrganizationViewSet(viewsets.ModelViewSet): #добавляем permission,организацию может создать только админ 
+class OrganizationViewSet(viewsets.ReadOnlyModelViewSet): #добавляем permission,организацию может создать только админ 
     """ViewSet для работы с организациями.
 
     Обеспечивает CRUD операции для модели Organization.
@@ -49,7 +51,7 @@ class OrganizationViewSet(viewsets.ModelViewSet): #добавляем permission
      # здесь подумать что нужно ordering,filters,pagination,permission и что еще ?
 
 
-class DepartmentViewSet(viewsets.ModelViewSet):#добавляем permission,отдел организации может создать только админ
+class DepartmentViewSet(viewsets.ReadOnlyModelViewSet):#добавляем permission,отдел организации может создать только админ
     """ViewSet для работы с отделами.
 
     Обеспечивает CRUD операции для модели Department.
@@ -60,7 +62,7 @@ class DepartmentViewSet(viewsets.ModelViewSet):#добавляем permission,о
      # здесь подумать что нужно ordering,filters,pagination,permission и что еще ?
 
 
-class SectionViewSet(viewsets.ModelViewSet): #добавляем permission,подраз. отдела может создать только админ
+class SectionViewSet(viewsets.ReadOnlyModelViewSet): #добавляем permission,подраз. отдела может создать только админ
     """ViewSet для работы с подразделениями.
 
     Обеспечивает CRUD операции для модели Section.
@@ -71,7 +73,7 @@ class SectionViewSet(viewsets.ModelViewSet): #добавляем permission,по
      # здесь подумать что нужно ordering,filters,pagination,permission и что еще ?
 
 
-class WorkCategoryViewSet(viewsets.ModelViewSet): #добавляем permission,категории работ может создать только админ
+class WorkCategoryViewSet(viewsets.ReadOnlyModelViewSet): #добавляем permission,категории работ может создать только админ
     """ViewSet для работы с категорией работ.
 
     Обеспечивает CRUD операции для модели WorkCategory.
@@ -82,7 +84,7 @@ class WorkCategoryViewSet(viewsets.ModelViewSet): #добавляем permission
      # здесь подумать что нужно ordering,filters,pagination,permission и что еще ?
 
 
-class WorkTypeViewSet(viewsets.ModelViewSet): #добавляем permission,вид работ может создать только админ
+class WorkTypeViewSet(viewsets.ReadOnlyModelViewSet): #добавляем permission,вид работ может создать только админ
     """ViewSet для работы с видом работ.
 
     Обеспечивает CRUD операции для модели WorkType.
@@ -93,7 +95,7 @@ class WorkTypeViewSet(viewsets.ModelViewSet): #добавляем permission,в�
      # здесь подумать что нужно ordering,filters,pagination,permission и что еще ?
 
 
-class PositionViewSet(viewsets.ModelViewSet): #добавляем permission,должности может создать только админ
+class PositionViewSet(viewsets.ReadOnlyModelViewSet): #добавляем permission,должности может создать только админ
     """ViewSet для работы с должностями.
 
     Обеспечивает CRUD операции для модели Position.
@@ -104,7 +106,7 @@ class PositionViewSet(viewsets.ModelViewSet): #добавляем permission,д�
     #здесь надо про Admin/moderator/superuser  
     #здесь подумать что нужно ordering,filters,pagination,permission и что еще ?
 
-class RoleWorkPermitViewSet(viewsets.ModelViewSet): #добавляем permission,должности может создать только админ
+class RoleWorkPermitViewSet(viewsets.ReadOnlyModelViewSet): #добавляем permission,должности может создать только админ
     """ViewSet для работы с ролями в наряд-допуске.
 
     Обеспечивает CRUD операции для модели RoleWorkPermit.
@@ -117,7 +119,7 @@ class RoleWorkPermitViewSet(viewsets.ModelViewSet): #добавляем permissi
 
 
 class SignUpView(generics.GenericAPIView):
-    """Регистрация пользователя и отправка кода подтверждения на номер телефона."""
+    """Регистрация пользователя."""
 
     permission_classes = (AllowAny,)
     serializer_class = SignUpSerializer
@@ -151,8 +153,8 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if user.is_admin:
-            return User.objects.all()
+        # if user.is_admin:
+        #     return User.objects.all()
         return User.objects.filter(id=user.id)
     
 
@@ -166,3 +168,18 @@ class MeView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+class WorkPermitViewSet(viewsets.ModelViewSet):
+    """ViewSet для работы с нарядам-допуска.
+
+    Обеспечивает CRUD операции для модели WorkPermit.
+    """
+    queryset = WorkPermit.objects.all().order_by('-created_at')
+    serializer_class = WorkPermitCreateUpdateSerializer
+    permission_classes = (IsEngineer, IsCreatorOrReadOnly)
+    http_method_names = ('get', 'post', 'patch', 'head', 'options')
+
+    def perform_create(self, serializer):
+        """Автоматически назначает создателем наряда текущего пользователя."""
+        serializer.save(creator=self.request.user)
