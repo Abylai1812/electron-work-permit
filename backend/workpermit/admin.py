@@ -119,12 +119,10 @@ class CustomUserAdmin(UserAdmin):
     fieldsets = (
         (None, {'fields': ('uin', 'password')}),
         ('Сотрудник', {'fields': ('employee',)}),
-        ('Права', {'fields': (
-            'is_active', 'is_superuser'
+        ('Права доступа', 
+         {'fields': (
+            'is_active', 'is_superuser', 'is_staff', 'groups'
         )}),
-        (_('Permissions'),{
-            'fields': ('is_active', 'is_staff', 'groups')
-        }),
         ('Даты', {'fields': ('last_login', 'date_joined')}),
     )
     add_fieldsets = (

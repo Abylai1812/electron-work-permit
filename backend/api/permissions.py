@@ -31,3 +31,15 @@ class IsCreatorOrReadOnly(IsEngineer, permissions.BasePermission):
         return (
             obj.creator == request.user
         )
+
+
+class IsCrewMember(permissions.BasePermission):
+    """Посмотреть наряд доступно инженеру и рабочему который есть в наряде."""
+
+    message = 'Не доступен наряд в которым нет рабочего!'
+
+    def has_permission(self, request, view):
+        return request.user.is_authenticated
+
+    def has_object_permission(self, request, view, obj):
+        return obj.crew_compositions.filter(user=request.user).exists()

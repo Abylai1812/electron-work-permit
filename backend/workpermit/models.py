@@ -3,9 +3,13 @@
 Содержит все необходимые модели для электронного оформление наряд-допуска.
 """
 
-from django.contrib.auth.models import AbstractUser, BaseUserManager
+from django.contrib.auth.models import AbstractUser
 from django.db import models
 
+from workpermit.managers import CustomUserManager
+
+
+# UniqueConstraint в CustomUser.Meta - посмотреть все классы и переписать где оно нужно
 
 class Organization(models.Model):
     """Модель организации(компания)."""
@@ -98,7 +102,6 @@ class WorkType(models.Model):
     grs_mandatory = models.BooleanField('ГСС', default=False)
     another_department_mandatory = models.BooleanField('Другие организации', default=False)
 
-
     class Meta:
         """Мета-класс для настройки модели WorkType."""
 
@@ -154,42 +157,6 @@ class RoleWorkPermit(models.Model):
     def __str__(self):
         """Возвращает строковое представление роль в наряд-допуске."""
         return self.name
-
-
-class CustomUserManager(BaseUserManager):
-    """Менеджер пользователей."""
-
-    def _create_user_with_employee(self, uin, password, employee, **extra_fields):
-        if not uin:
-            raise ValueError('ИИН обязателен.')
-        if employee is None:
-            raise ValueError('Пользователь должен быть привязан к сотруднику.')
-        if not isinstance(employee, Employee):
-            employee = Employee.objects.get(pk=employee)
-
-        user = self.model(uin=uin, employee=employee, **extra_fields)
-        user.set_password(password)
-        user.save(using=self._db)
-        return user
-
-    def create_user(self, uin, password=None, employee=None, **extra_fields):
-        extra_fields.setdefault('is_staff', False)
-        extra_fields.setdefault('is_superuser', False)
-        return self._create_user_with_employee(
-            uin, password, employee, **extra_fields
-        )
-
-    def create_superuser(self, uin, password=None, employee=None, **extra_fields):
-        extra_fields.setdefault('is_staff', True)
-        extra_fields.setdefault('is_superuser', True)
-
-        if extra_fields.get('is_staff') is not True:
-            raise ValueError('У суперпользователя должно быть is_staff=True.')
-        if extra_fields.get('is_superuser') is not True:
-            raise ValueError('У суперпользователя должно быть is_superuser=True.')
-        return self._create_user_with_employee(
-            uin, password, employee, **extra_fields
-        )
 
 
 class Employee(models.Model):
@@ -298,6 +265,10 @@ class WorkPermit(models.Model):
 
     class StatusWorkPermit(models.TextChoices):
         DRAFT = 'draft', 'Черновик'
+        APPROVAL = 'approval', 'Согласование'
+        ACTIVE = 'active', 'Активный'
+        EXTENSION = 'extension', 'Продление'
+        CLOSING = 'closing', 'Закрытие'
 
     number = models.CharField(
         max_length=50, 
@@ -312,8 +283,8 @@ class WorkPermit(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
     status = models.CharField(
-            max_length=30, choices=StatusWorkPermit.choices, default=StatusWorkPermit.DRAFT
-        )
+        max_length=30, choices=StatusWorkPermit.choices, default=StatusWorkPermit.DRAFT
+    )
     work_type = models.ForeignKey(
         WorkType,
         on_delete=models.PROTECT,
@@ -360,7 +331,7 @@ class WorkPermit(models.Model):
         CustomUser,
         on_delete=models.PROTECT,
         related_name='approved_permits',
-        verbose_name='Утверждающее лицо'
+        verbose_name='Инженер ТБ'
     )
     work_location = models.TextField('Место работы')
     work_description = models.TextField('Описание работы')
@@ -370,7 +341,6 @@ class WorkPermit(models.Model):
     fers_mandatory = models.BooleanField('ПАСЧ', default=False)
     grs_mandatory = models.BooleanField('ГСС', default=False)
     another_department_mandatory = models.BooleanField('Другие организации', default=False)
-
 
     class Meta:
         """Мета-класс для настройки модели WorkPermit."""
@@ -405,13 +375,18 @@ class CrewComposition(models.Model):
     department = models.CharField('Отдел(филиал)', max_length=256)
     section =  models.CharField('Подразделение', max_length=256)
     position = models.CharField('Должность', max_length=256, blank=False)
-    signed_at = models.DateTimeField(blank=True, null=True, verbose_name="Дата/время ознакомления")
 
     class Meta:
         """Мета-класс для настройки модели CrewComposition."""
 
         verbose_name = 'Состав рабочий бригады.'
         verbose_name_plural = 'Составы рабочий бригады.'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'work_permit'],
+                name='unique_user_work_permit'
+            )
+        ]
 
     def __str__(self):
         """Возвращает строковое представление состав рабочий бригады."""
@@ -427,14 +402,13 @@ class AirAnalysis(models.Model):
         related_name='air_analyses',
         verbose_name='Наряд-допуск'
     )
-    laboratory_technician  = models.ForeignKey(
+    laboratory_technician = models.ForeignKey(
         CustomUser,
         on_delete=models.PROTECT,
         related_name='air_analyses',
         verbose_name='Инженер-лаборант'
     )
     air_quality_monitor = models.CharField('Оборудование', max_length=150, blank=False)
-    signed_at = models.DateTimeField(blank=True, null=True, verbose_name="Дата/время подписи")
 
     class Meta:
         """Мета-класс для настройки модели AirAnalysis."""
@@ -470,4 +444,80 @@ class AirQualityParameters(models.Model):
         """Возвращает строковое представление показатели анализа воздушной среды."""
         return self.name
 
+# здесь надо подумать что будет при продлении 1,2,3 раз
+# создать счетчик или еще одну модель Продление у каждого свои плюсы и минусы
+class SignedParameters(models.Model):
+    """Модель параметры подписи."""
 
+    class Role(models.TextChoices):
+        PERMIT_HOLDER = 'permit_holder', 'Производитель работ'
+        PERMIT_ISSUER = 'permit_issuer', 'Допускающий'
+        RESPONSIBLE_MANAGER = 'responsible_manager', 'Ответственный руководитель'
+        PERMIT_APPROVER = 'permit_approver', 'Инженер ТБ'
+        CREW_MEMBER = 'crew_member', 'Член бригады'
+        AIR_ANALYSIS = 'air_analysis', 'Лаборант анализ воздушной среды'
+        FERS = 'fers', 'ПАСЧ'
+        GRS = 'grs', 'ГСС'
+        ANOTHER_DEPARTMENT = 'another_department', 'Другие отделы'
+
+    class Stage(models.TextChoices):
+        APPROVAL = 'approval', 'Согласование'
+        EXTENSION = 'extension', 'Продление'
+        CLOSING = 'closing', 'Закрытие' 
+
+    work_permit = models.ForeignKey(
+        WorkPermit,
+        on_delete=models.PROTECT,
+        related_name= 'signed_parameters',
+        verbose_name='Наряд-допуск'
+    )
+    user = models.ForeignKey(
+        CustomUser,
+        on_delete=models.PROTECT,
+        related_name='signed_parameters',
+        verbose_name='Пользователь'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
+    role = models.CharField(
+        'Роль в наряд-допуске',
+        max_length=256,
+        choices=Role.choices,
+    )
+    stage =  models.CharField(
+        'Этап наряд-допуска',
+        max_length=256,
+        choices=Stage.choices,
+    )
+    # status = ?
+
+    class Meta:
+        """Мета-класс для настройки модели SignedParameters."""
+
+        verbose_name = 'Параметр подписи.'
+        verbose_name_plural = 'Параметры подписи.'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'work_permit', 'role', 'stage'],
+                name='unique_user_permit_role_stage'
+            )
+        ]
+
+
+class Signature(models.Model):
+    """Модель подписи."""
+
+    # signature = в будущем здесь будет файл с ЭЦП подписью
+    signed_parameters = models.OneToOneField(
+        SignedParameters,
+        on_delete=models.PROTECT,
+        related_name='signature',
+        verbose_name='Параметры подписи',
+    )
+    completed_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата выполнения")
+
+    class Meta:
+        """Мета-класс для настройки модели SignedParameters."""
+
+        verbose_name = 'Подпись'
+        verbose_name_plural = 'Подписи'
+    

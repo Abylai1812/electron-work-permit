@@ -1,6 +1,29 @@
-"""Для создания пользовательского исключения"""
+"""Для создания пользовательского исключения."""
 
 
 class NumberWorkPermitError(Exception):
    pass
-    
+
+
+class StatusWorkPermitError(Exception):
+   pass
+
+
+class CrewCompositionWorkPermitError(Exception):
+   pass
+
+
+class SignatureTaskAbsentError(Exception):
+   pass
+
+
+class SignatureStatusError(Exception):
+   pass
+
+
+class SignatureStageError(Exception):
+   pass 
+
+
+class SignatureDuplicateError(Exception):
+   pass 

@@ -3,9 +3,10 @@
 Модуль содержит ViewSet'ы для обработки CRUD операций
 с наряд-допусками, пользователями и т.д. через REST API.
 """
-
+from django.shortcuts import get_object_or_404
 from django.contrib.auth import get_user_model
-from rest_framework import generics, viewsets
+from rest_framework import generics, viewsets, status
+from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.views import TokenObtainPairView
@@ -35,6 +36,22 @@ from api.serializers import (
     WorkPermitCreateUpdateSerializer
 )
 from api.permissions import IsEngineer, IsCreatorOrReadOnly
+from workpermit.utils.services import create_task_signature, sign_task
+from workpermit.errors import (
+    StatusWorkPermitError,
+    SignatureTaskAbsentError,
+    SignatureDuplicateError,
+    SignatureStageError,
+    SignatureStatusError
+)
+from api.exception import (
+    WorkPermitStatusError,
+    SignatureError,
+    StageSignatureError,
+    StatusSignatureError,
+    DuplicateSignatureError,
+    TaskAbsentSignatureError
+)
 
 
 User = get_user_model()
@@ -183,3 +200,38 @@ class WorkPermitViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         """Автоматически назначает создателем наряда текущего пользователя."""
         serializer.save(creator=self.request.user)
+
+    @action(
+        detail=True,
+        methods=['post'],
+        permission_classes=(IsCreatorOrReadOnly,),
+        url_path='send_approval'
+    )
+    def send_for_approval(self, request, pk=None):
+        work_permit = self.get_object()
+        try:
+            create_task_signature(work_permit)
+        except StatusWorkPermitError as error:
+            raise WorkPermitStatusError() from error
+        return Response(status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=['post'],
+        permission_classes=(,),
+        url_path=r'tasks/(?P<task_id>\d+)/sign'
+    )
+    def sign_the_task(self, request, pk=None, task_id=None):
+        work_permit = self.get_object()
+        try:
+            sign_task(work_permit=work_permit, user=request.user, task_id=task_id)
+        except SignatureTaskAbsentError as error:
+            raise TaskAbsentSignatureError() from error
+        except SignatureStatusError as error:
+            raise StatusSignatureError() from error
+        except SignatureStageError as error:
+            raise StageSignatureError() from error
+        except SignatureDuplicateError as error:
+            raise DuplicateSignatureError() from error
+        return Response(status=status.HTTP_201_CREATED)
+        

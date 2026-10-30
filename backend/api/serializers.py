@@ -34,12 +34,12 @@ from api.validators import (
     validate_permit_holder_not_issuer,
     validate_user_is_engineer,
 )
-from api.exception import UniqueNumberError
+from api.exception import UniqueNumberError,CrewCompositionError
 from workpermit.utils.services import (
     create_work_permit_with_crew, 
-    create_crew_compositions_set,
+    update_work_permit
 )
-from workpermit.errors import NumberWorkPermitError
+from workpermit.errors import NumberWorkPermitError, CrewCompositionWorkPermitError
 
 User = get_user_model()
 
@@ -223,6 +223,7 @@ class MeSerializer(serializers.ModelSerializer):
             'uin',
             'employee',
         )
+        read_only_fields = ('uin',)
 
 
 class CrewCompositionSerializer(serializers.ModelSerializer):
@@ -242,7 +243,6 @@ class CrewCompositionSerializer(serializers.ModelSerializer):
             'department',
             'section',
             'position',
-            'signed_at'
         )
         read_only_fields = (
             'id',
@@ -253,7 +253,6 @@ class CrewCompositionSerializer(serializers.ModelSerializer):
             'department',
             'section',
             'position',
-            'signed_at'
         )
 
     def validate_user(self, user):
@@ -264,40 +263,42 @@ class CrewCompositionSerializer(serializers.ModelSerializer):
 class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
     """Сериализатор создание и обноаление наряд-допуска."""
 
-    crew_compositions = CrewCompositionSerializer(many=True)
+    crew_compositions = CrewCompositionSerializer(many=True, allow_empty=False)
 
     class Meta:
-            """Мета-класс для настройки сериализатора WorkPermitCreateUpdateSerializer."""
-            model = WorkPermit
-            fields = (
-                'work_type',
-                'organization',
-                'department',
-                'section',
-                'permit_holder',
-                'permit_issuer',
-                'responsible_manager',
-                'permit_approver',
-                'work_location',
-                'work_description',
-                'work_start_datetime',
-                'work_end_datetime',
-                'air_analysis_mandatory',
-                'fers_mandatory',
-                'grs_mandatory',
-                'another_department_mandatory',
-                'crew_compositions',
-                'number',
-                'creator',
-                'status',
-                'created_at',
-            )
-            read_only_fields = (
-                'number',
-                'creator',
-                'status',
-                'created_at',
-            )
+        """Мета-класс для настройки сериализатора WorkPermitCreateUpdateSerializer."""
+        model = WorkPermit
+        fields = (
+            'id',
+            'work_type',
+            'organization',
+            'department',
+            'section',
+            'permit_holder',
+            'permit_issuer',
+            'responsible_manager',
+            'permit_approver',
+            'work_location',
+            'work_description',
+            'work_start_datetime',
+            'work_end_datetime',
+            'air_analysis_mandatory',
+            'fers_mandatory',
+            'grs_mandatory',
+            'another_department_mandatory',
+            'crew_compositions',
+            'number',
+            'creator',
+            'status',
+            'created_at',
+        )
+        read_only_fields = (
+            'id',
+            'number',
+            'creator',
+            'status',
+            'created_at',
+        )
 
     # здесь нужно написать общий валидатор:
     #  - даты: начало не в прошлом, окончание позже начала; - сделано
@@ -362,17 +363,7 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
             raise UniqueNumberError() from error
 
     def update(self, instance, validated_data):
-        crew_compositions_data = validated_data.pop('crew_compositions', None)
-        with transaction.atomic():
-            if crew_compositions_data is not None:
-                old_member_ids = set(instance.crew_compositions.values_list('user_id', flat=True))
-                new_member_ids = {item['user'].id for item in crew_compositions_data}
-                delete_id = old_member_ids - new_member_ids
-                append_id = new_member_ids - old_member_ids
-                instance.crew_compositions.filter(user_id__in=delete_id).delete()
-                crew_composition_append_data =  [
-                    item for item in crew_compositions_data if item['user'].id in append_id
-                ]
-                
-                create_crew_compositions_set(instance, crew_composition_append_data)
-            return super().update(instance, validated_data)
+        try:
+            return update_work_permit(validated_data=validated_data, instance=instance)
+        except CrewCompositionWorkPermitError as error:
+            raise CrewCompositionError() from error
