@@ -34,9 +34,9 @@ class IsCreatorOrReadOnly(IsEngineer, permissions.BasePermission):
 
 
 class IsCrewMember(permissions.BasePermission):
-    """Посмотреть наряд доступно инженеру и рабочему который есть в наряде."""
+    """Предоставляет доступ к наряду только участникам связанной бригады."""
 
-    message = 'Не доступен наряд в которым нет рабочего!'
+    message = 'Доступ запрещен! Пользователь не состоит в этой бригаде.'
 
     def has_permission(self, request, view):
         return request.user.is_authenticated

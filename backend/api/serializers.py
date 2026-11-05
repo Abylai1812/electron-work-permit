@@ -4,7 +4,6 @@
 в JSON-формат и обратно для REST API.
 """
 
-from django.db import transaction
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 
@@ -22,7 +21,7 @@ from workpermit.models import (
     Employee,
     CrewComposition,
     WorkPermit,
-    CustomUser,
+    SignedParameters
 )
 
 from api.validators import (
@@ -33,6 +32,10 @@ from api.validators import (
     validate_end_date_after_start_date,
     validate_permit_holder_not_issuer,
     validate_user_is_engineer,
+    validate_mandatory_safety_services,
+    validate_safety_services_user,
+    validate_air_analysis_mandatory,
+    validate_user_role_fers
 )
 from api.exception import UniqueNumberError,CrewCompositionError
 from workpermit.utils.services import (
@@ -291,6 +294,8 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
             'creator',
             'status',
             'created_at',
+            'fers_user',
+            'grs_user',
         )
         read_only_fields = (
             'id',
@@ -332,6 +337,11 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         validate_no_duplicate_users(value)
         return value
 
+    def validate_fers_user(self, fers_user):
+        validate_user_role_fers(fers_user)
+        return fers_user
+
+
     def validate(self, data): # здесь надо разобраться откуда берутся 
         def get_value(field): # отличие data['поле'] и data.get('поле') и self.instance.поле
             if field in data:
@@ -347,12 +357,25 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         organization = get_value('organization')
         department = get_value('department')
         section = get_value('section')
+        work_type = get_value('work_type')
+        fers_mandatory = get_value('fers_mandatory')
+        fers_user = get_value('fers_user')
+        grs_user = get_value('grs_user')
+        grs_mandatory = get_value('grs_mandatory')
+        air_analysis_mandatory = get_value('air_analysis_mandatory')
 
         validate_membership(department, organization, 'organization')
         validate_membership(section, department, 'department')
         validate_start_datetime_not_in_past(data, start_datetime)
         validate_end_date_after_start_date(end_datetime, start_datetime)
         validate_permit_holder_not_issuer(permit_holder, permit_issuer)
+        validate_mandatory_safety_services(work_type, fers_mandatory, 'fers_mandatory')
+        validate_mandatory_safety_services(work_type, grs_mandatory, 'grs_mandatory')
+        validate_mandatory_safety_services(work_type, air_analysis_mandatory, 'air_analysis_mandatory')
+        validate_safety_services_user(fers_mandatory, fers_user, 'ПАСЧ')
+        validate_safety_services_user(grs_mandatory, grs_user, 'ГСС')
+        validate_air_analysis_mandatory(fers_mandatory, air_analysis_mandatory, 'ПАСЧ')
+        validate_air_analysis_mandatory(grs_mandatory, air_analysis_mandatory, 'ГСС')
 
         return data
 
@@ -367,3 +390,48 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
             return update_work_permit(validated_data=validated_data, instance=instance)
         except CrewCompositionWorkPermitError as error:
             raise CrewCompositionError() from error
+
+
+class SignedParametersSerializer(serializers.ModelSerializer):
+    """Сериализатор параметров подписи."""
+
+    full_name = serializers.CharField(source='user.get_full_name')
+    is_signed = serializers.SerializerMethodField()
+    signed_at = serializers.SerializerMethodField()
+
+    class Meta:
+        """Мета-класс для настройки сериализатора SignedParametersSerializer."""
+        model = SignedParameters
+        fields = (
+            'id',
+            'user',
+            'full_name',
+            'role',
+            'stage',
+            'created_at',
+            'is_signed',
+            'signed_at'
+        )
+        read_only_fields = fields
+
+    def get_is_signed(self, obj):
+        return hasattr(obj, 'signature')
+
+    def get_signed_at(self, obj):
+        if not hasattr(obj, 'signature'):
+            return None
+        return obj.signature.completed_at
+
+
+class MyTasksToSignSerializer(serializers.ModelSerializer):
+    """Сериализатор задачи на подпись."""
+
+    class Meta:
+            """Мета-класс для настройки сериализатора MyTasksToSignSerializer."""
+            model = SignedParameters
+            fields = (
+                'id',
+                'work_permit',
+                'role'
+            )
+            read_only_fields = fields

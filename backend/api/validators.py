@@ -6,7 +6,7 @@ from collections import Counter
 from django.utils import timezone
 from rest_framework import serializers
 
-from workpermit.models import Position
+from workpermit.models import Position, WorkType, SignedParameters
 
 
 def validate_user_is_active(user):
@@ -23,6 +23,12 @@ def validate_user_is_engineer(user):
     if user.employee.position.category != Position.CategoryPosition.ETS:
         raise serializers.ValidationError(
             'Сотрудник не является инженером.'
+        )
+
+def validate_user_role_fers(user):
+    if user.employee.position.role_work_permits == SignedParameters.Role.FERS:
+        raise serializers.ValidationError(
+            'Сотрудник не является ПАСЧ.'
         )
 
 def validate_membership(child, parent, parent_field):
@@ -60,4 +66,27 @@ def validate_permit_holder_not_issuer(permit_holder, permit_issuer):
     if permit_holder == permit_issuer:
         raise serializers.ValidationError(
             'Допускающий к работе и производитель работ не могут быть одним человеком.'
+        )
+
+def validate_mandatory_safety_services(work_type, mandatory, work_type_field):
+    if getattr(work_type, work_type_field) and not mandatory:
+        verbose_name = WorkType._meta.get_field(work_type_field).verbose_name
+        raise serializers.ValidationError(
+            f'{verbose_name} обязателен для этого типа работ.'
+        )
+
+def validate_safety_services_user(mandatory, service_user, verbose_name):
+    if mandatory and not service_user:
+        raise serializers.ValidationError(
+            f'Выберите пользователя {verbose_name}.'
+        )
+    if not mandatory and service_user:
+        raise serializers.ValidationError(
+            f'Выберите сотрудника {verbose_name} обязательным.'
+        )
+
+def validate_air_analysis_mandatory(mandatory, air_analysis_mandatory, verbose_name):
+    if mandatory and not air_analysis_mandatory:
+        raise serializers.ValidationError(
+            f'Анализ воздушной среды обязателен для {verbose_name}'
         )

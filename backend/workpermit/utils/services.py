@@ -106,6 +106,10 @@ def update_work_permit(validated_data, instance):
 
 def get_data_role_users(work_permit): # здесь надо написать что пользователи если для двух ролей 
     model = SignedParameters.Role     # один пользователь оптимизировать их тоже, эта не ошибка так можно
+    roles = [
+        ('fers_mandatory', model.FERS, 'fers_user'),
+        ('grs_mandatory', model.GRS, 'grs_user')
+    ]
     data = { # здесь мне оптимизировать добавив select_related для всех полей кроме бригады
         model.PERMIT_HOLDER: (work_permit.permit_holder,),
         model.PERMIT_ISSUER: (work_permit.permit_issuer,),
@@ -113,7 +117,17 @@ def get_data_role_users(work_permit): # здесь надо написать ч�
         model.PERMIT_APPROVER: (work_permit.permit_approver,),
         model.CREW_MEMBER: 
             CustomUser.objects.filter(crew_compositions__work_permit=work_permit)
-    }   
+    }
+    if work_permit.another_department_mandatory:
+        data[model.ANOTHER_DEPARTMENT] = CustomUser.objects.filter(
+            another_departments__work_permit=work_permit
+        )
+    for mandatory_attr, model_key, user_attr in roles:  
+        if getattr(work_permit, mandatory_attr):
+            user = getattr(work_permit, user_attr)
+            if user is None:
+                raise # написать класс для ошибки
+            data[model_key] = (user,)
     return data
 
 def create_signature_set(work_permit, stage):
@@ -129,21 +143,29 @@ def create_signature_set(work_permit, stage):
 
 def create_task_signature(work_permit):
     status = WorkPermit.StatusWorkPermit
+    stage = SignedParameters.Stage.APPROVAL
     with transaction.atomic():
         work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
         if work_permit.status == status.DRAFT:
-            create_signature_set(work_permit, stage=SignedParameters.Stage.APPROVAL)
+            create_signature_set(work_permit, stage=stage)
             work_permit.status = status.APPROVAL
             work_permit.save(update_fields=['status'])
         else:
             raise StatusWorkPermitError('Ошибка! Статус наряда не соответсвует ожидаемому.')
+    return (
+        SignedParameters.objects
+            .filter(work_permit=work_permit, stage=stage)
+            .select_related('user__employee', 'signature')
+            .order_by('id')
+    )
 
 def sign_task(work_permit, task_id, user):
     status = WorkPermit.StatusWorkPermit
     stage = SignedParameters.Stage
     with transaction.atomic():
+        work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
         try:
-            task = SignedParameters.objects.select_for_update().get(
+            task = SignedParameters.objects.select_for_update().get( 
                 id=task_id,
                 user=user,
                 work_permit=work_permit
@@ -158,5 +180,13 @@ def sign_task(work_permit, task_id, user):
             raise SignatureStageError('Ошибка! Этап не соответсвует ожидаемому.')
         if Signature.objects.filter(signed_parameters=task).exists():
             raise SignatureDuplicateError('Ошибка! Уже подписано.')
-        return Signature.objects.create(signed_parameters=task)
+        signature = Signature.objects.create(signed_parameters=task)
+        if not SignedParameters.objects.filter( # здесь нужен select_related 
+            stage=stage.APPROVAL,
+            work_permit=work_permit,
+            signature__isnull=True,
+        ).exists():
+            work_permit.status = status.ACTIVE
+            work_permit.save(update_fields=['status'])
+        return signature
    

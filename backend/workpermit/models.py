@@ -342,6 +342,23 @@ class WorkPermit(models.Model):
     grs_mandatory = models.BooleanField('ГСС', default=False)
     another_department_mandatory = models.BooleanField('Другие организации', default=False)
 
+    fers_user = models.ForeignKey(
+        CustomUser,
+        on_delete=models.PROTECT,
+        related_name='fers_work_permits',
+        verbose_name='ПАСЧ',
+        blank=True,
+        null=True
+    )
+    grs_user = models.ForeignKey(
+        CustomUser,
+        on_delete=models.PROTECT,
+        related_name='grs_work_permits',
+        verbose_name='ГСС',
+        blank=True,
+        null=True
+    )
+
     class Meta:
         """Мета-класс для настройки модели WorkPermit."""
 
@@ -352,8 +369,18 @@ class WorkPermit(models.Model):
         """Возвращает строковое представление номер наряд-допуска."""
         return self.number
 
+class BaseCrewMember(models.Model):
+    """Общепринятая модель состав членов рабочий бригады и других организаций."""
 
-class CrewComposition(models.Model):
+    last_name = models.CharField('Фамилия', max_length=150, blank=False)
+    first_name = models.CharField('Имя', max_length=150, blank=False)
+    middle_name = models.CharField('Отчества', max_length=150, blank=True)
+    organization = models.CharField('Организация', max_length=256)
+    department = models.CharField('Отдел(филиал)', max_length=256)
+    section =  models.CharField('Подразделение', max_length=256)
+    position = models.CharField('Должность', max_length=256, blank=False)
+
+class CrewComposition(BaseCrewMember):
     """Модель состав членов рабочий бригады."""
 
     work_permit = models.ForeignKey(
@@ -368,13 +395,6 @@ class CrewComposition(models.Model):
         related_name='crew_compositions',
         verbose_name='Пользователь'
     )
-    last_name = models.CharField('Фамилия', max_length=150, blank=False)
-    first_name = models.CharField('Имя', max_length=150, blank=False)
-    middle_name = models.CharField('Отчества', max_length=150, blank=True)
-    organization = models.CharField('Организация', max_length=256)
-    department = models.CharField('Отдел(филиал)', max_length=256)
-    section =  models.CharField('Подразделение', max_length=256)
-    position = models.CharField('Должность', max_length=256, blank=False)
 
     class Meta:
         """Мета-класс для настройки модели CrewComposition."""
@@ -390,6 +410,39 @@ class CrewComposition(models.Model):
 
     def __str__(self):
         """Возвращает строковое представление состав рабочий бригады."""
+        return f'{self.last_name} {self.first_name} {self.position}'
+
+
+class AnotherDepartment(BaseCrewMember):
+    """Составы других организации."""
+
+    work_permit = models.ForeignKey(
+        WorkPermit,
+        on_delete=models.PROTECT,
+        related_name='another_departments',
+        verbose_name='Наряд-допуск'
+    )
+    user = models.ForeignKey(
+        CustomUser,
+        on_delete=models.PROTECT,
+        related_name='another_departments',
+        verbose_name='Пользователь'
+    )
+
+    class Meta:
+        """Мета-класс для настройки модели AnotherDepartment."""
+
+        verbose_name = 'Член другой организаций.'
+        verbose_name_plural = 'Составы другой организаций.'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'work_permit'],
+                name='unique_another_user_work_permit'
+            )
+        ]
+
+    def __str__(self):
+        """Возвращает строковое представление состав другой организаций."""
         return f'{self.last_name} {self.first_name} {self.position}'
 
 

@@ -3,12 +3,12 @@
 Модуль содержит ViewSet'ы для обработки CRUD операций
 с наряд-допусками, пользователями и т.д. через REST API.
 """
-from django.shortcuts import get_object_or_404
+
 from django.contrib.auth import get_user_model
 from rest_framework import generics, viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from workpermit.models import (
@@ -19,7 +19,8 @@ from workpermit.models import (
     WorkType,
     Position,
     RoleWorkPermit,
-    WorkPermit
+    WorkPermit,
+    SignedParameters
 )
 from api.serializers import (
     OrganizationSerializer,
@@ -33,9 +34,11 @@ from api.serializers import (
     LoginSerializer,
     MeSerializer,
     UserSerializer,
-    WorkPermitCreateUpdateSerializer
+    WorkPermitCreateUpdateSerializer,
+    SignedParametersSerializer,
+    MyTasksToSignSerializer
 )
-from api.permissions import IsEngineer, IsCreatorOrReadOnly
+from api.permissions import IsEngineer, IsCreatorOrReadOnly, IsCrewMember
 from workpermit.utils.services import create_task_signature, sign_task
 from workpermit.errors import (
     StatusWorkPermitError,
@@ -46,7 +49,6 @@ from workpermit.errors import (
 )
 from api.exception import (
     WorkPermitStatusError,
-    SignatureError,
     StageSignatureError,
     StatusSignatureError,
     DuplicateSignatureError,
@@ -194,31 +196,44 @@ class WorkPermitViewSet(viewsets.ModelViewSet):
     """
     queryset = WorkPermit.objects.all().order_by('-created_at')
     serializer_class = WorkPermitCreateUpdateSerializer
-    permission_classes = (IsEngineer, IsCreatorOrReadOnly)
+    permission_classes = (IsAuthenticated,) #временное решение
     http_method_names = ('get', 'post', 'patch', 'head', 'options')
 
     def perform_create(self, serializer):
         """Автоматически назначает создателем наряда текущего пользователя."""
         serializer.save(creator=self.request.user)
 
+    # def get_permissions(self):
+    #     if self.action in ('list', 'create'):
+    #         permission_classes = (IsEngineer,)
+    #     elif self.action in ('retrieve',):
+    #         permission_classes = (IsCrewMember | IsEngineer,)
+    #     elif self.action in ('partial_update',):
+    #         permission_classes = (IsCreatorOrReadOnly,)
+    #     else:
+    #         permission_classes = (IsA)
+    #     return [permission() for permission in permission_classes]
+
     @action(
         detail=True,
         methods=['post'],
-        permission_classes=(IsCreatorOrReadOnly,),
+        serializer_class=SignedParametersSerializer,
+        permission_classes=(IsAuthenticated,), # временное решение здесь нужен другое
         url_path='send_approval'
     )
     def send_for_approval(self, request, pk=None):
         work_permit = self.get_object()
         try:
-            create_task_signature(work_permit)
+            tasks = create_task_signature(work_permit)
         except StatusWorkPermitError as error:
             raise WorkPermitStatusError() from error
-        return Response(status=status.HTTP_201_CREATED)
+        serializer = self.get_serializer(tasks, many=True) 
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     @action(
         detail=True,
         methods=['post'],
-        permission_classes=(,),
+        permission_classes=(IsAuthenticated,),# временное решение здесь нужен другое
         url_path=r'tasks/(?P<task_id>\d+)/sign'
     )
     def sign_the_task(self, request, pk=None, task_id=None):
@@ -234,4 +249,26 @@ class WorkPermitViewSet(viewsets.ModelViewSet):
         except SignatureDuplicateError as error:
             raise DuplicateSignatureError() from error
         return Response(status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=False, 
+        methods=['get'],
+        serializer_class=MyTasksToSignSerializer,
+        permission_classes=(IsAuthenticated,),
+        url_path='my_tasks'
+    )
+    def my_tasks_list(self, request):
+        tasks = ( 
+            SignedParameters.objects
+                .filter(
+                    user=request.user,
+                    signature__isnull=True,
+                    work_permit__status=WorkPermit.StatusWorkPermit.APPROVAL
+                )
+                .order_by('id')
+            )
+        serializer = self.get_serializer(tasks, many=True)
+        return Response(serializer.data)
+
+
         
