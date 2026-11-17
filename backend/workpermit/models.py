@@ -100,7 +100,7 @@ class WorkType(models.Model):
     air_analysis_mandatory = models.BooleanField('Анализ воздушной среды', default=False)
     fers_mandatory = models.BooleanField('ПАСЧ', default=False)
     grs_mandatory = models.BooleanField('ГСС', default=False)
-    another_department_mandatory = models.BooleanField('Другие организации', default=False)
+    member_another_department_mandatory = models.BooleanField('Член других отделов', default=False)
 
     class Meta:
         """Мета-класс для настройки модели WorkType."""
@@ -340,8 +340,16 @@ class WorkPermit(models.Model):
     air_analysis_mandatory = models.BooleanField('Анализ воздушной среды', default=False)
     fers_mandatory = models.BooleanField('ПАСЧ', default=False)
     grs_mandatory = models.BooleanField('ГСС', default=False)
-    another_department_mandatory = models.BooleanField('Другие организации', default=False)
+    member_another_department_mandatory = models.BooleanField('Член других отделов', default=False)
 
+    laboratory_technician = models.ForeignKey(
+        CustomUser,
+        on_delete=models.PROTECT,
+        related_name='laboratory_work_permits',
+        verbose_name='Инженер-лаборант',
+        blank=True,
+        null=True
+    )
     fers_user = models.ForeignKey(
         CustomUser,
         on_delete=models.PROTECT,
@@ -380,6 +388,18 @@ class BaseCrewMember(models.Model):
     section =  models.CharField('Подразделение', max_length=256)
     position = models.CharField('Должность', max_length=256, blank=False)
 
+    class Meta:
+        """Мета-класс для настройки модели BaseCrewMember."""
+
+        abstract = True  
+        verbose_name = 'Состав рабочий бригады и член других организаций.'
+        verbose_name_plural = 'Составы рабочий бригады и члены других организаций.'
+
+    def __str__(self):
+        """Возвращает строковое представление член состава."""
+        return f'{self.last_name} {self.first_name} {self.position}'
+
+
 class CrewComposition(BaseCrewMember):
     """Модель состав членов рабочий бригады."""
 
@@ -408,42 +428,34 @@ class CrewComposition(BaseCrewMember):
             )
         ]
 
-    def __str__(self):
-        """Возвращает строковое представление состав рабочий бригады."""
-        return f'{self.last_name} {self.first_name} {self.position}'
 
-
-class AnotherDepartment(BaseCrewMember):
+class MemberOfAnotherDepartment(BaseCrewMember):
     """Составы других организации."""
 
     work_permit = models.ForeignKey(
         WorkPermit,
         on_delete=models.PROTECT,
-        related_name='another_departments',
+        related_name='member_another_departments',
         verbose_name='Наряд-допуск'
     )
     user = models.ForeignKey(
         CustomUser,
         on_delete=models.PROTECT,
-        related_name='another_departments',
+        related_name='member_another_departments',
         verbose_name='Пользователь'
     )
 
     class Meta:
-        """Мета-класс для настройки модели AnotherDepartment."""
+        """Мета-класс для настройки модели MemberOfAnotherDepartment."""
 
-        verbose_name = 'Член другой организаций.'
-        verbose_name_plural = 'Составы другой организаций.'
+        verbose_name = 'Член другого отдела.'
+        verbose_name_plural = 'Члены другого отдела.'
         constraints = [
             models.UniqueConstraint(
                 fields=['user', 'work_permit'],
                 name='unique_another_user_work_permit'
             )
         ]
-
-    def __str__(self):
-        """Возвращает строковое представление состав другой организаций."""
-        return f'{self.last_name} {self.first_name} {self.position}'
 
 
 class AirAnalysis(models.Model):
@@ -455,13 +467,7 @@ class AirAnalysis(models.Model):
         related_name='air_analyses',
         verbose_name='Наряд-допуск'
     )
-    laboratory_technician = models.ForeignKey(
-        CustomUser,
-        on_delete=models.PROTECT,
-        related_name='air_analyses',
-        verbose_name='Инженер-лаборант'
-    )
-    air_quality_monitor = models.CharField('Оборудование', max_length=150, blank=False)
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
 
     class Meta:
         """Мета-класс для настройки модели AirAnalysis."""
@@ -483,6 +489,7 @@ class AirQualityParameters(models.Model):
         related_name='air_quality_parameters',
         verbose_name='Анализ воздушной среды'
     )
+    air_quality_monitor = models.CharField('Оборудование', max_length=150, blank=False)
     name = models.CharField('Название', max_length=256)
     airborne_concentration = models.FloatField('Концентрация вещества')
     measurement_unit = models.CharField('Единица измерения', max_length=64)
@@ -508,10 +515,10 @@ class SignedParameters(models.Model):
         RESPONSIBLE_MANAGER = 'responsible_manager', 'Ответственный руководитель'
         PERMIT_APPROVER = 'permit_approver', 'Инженер ТБ'
         CREW_MEMBER = 'crew_member', 'Член бригады'
-        AIR_ANALYSIS = 'air_analysis', 'Лаборант анализ воздушной среды'
+        LABORATORY_TECHNICIAN = 'laboratory_technician', 'Лаборант анализ воздушной среды'
         FERS = 'fers', 'ПАСЧ'
         GRS = 'grs', 'ГСС'
-        ANOTHER_DEPARTMENT = 'another_department', 'Другие отделы'
+        MEMBER_ANOTHER_DEPARTMENTS = 'member_another_departments', 'Член других отделов'
 
     class Stage(models.TextChoices):
         APPROVAL = 'approval', 'Согласование'

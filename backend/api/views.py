@@ -45,14 +45,16 @@ from workpermit.errors import (
     SignatureTaskAbsentError,
     SignatureDuplicateError,
     SignatureStageError,
-    SignatureStatusError
+    SignatureStatusError,
+    AirQualityParametersEmptyError
 )
 from api.exception import (
     WorkPermitStatusError,
     StageSignatureError,
     StatusSignatureError,
     DuplicateSignatureError,
-    TaskAbsentSignatureError
+    TaskAbsentSignatureError,
+    EmptyAirQualityParametersError
 )
 
 
@@ -248,6 +250,8 @@ class WorkPermitViewSet(viewsets.ModelViewSet):
             raise StageSignatureError() from error
         except SignatureDuplicateError as error:
             raise DuplicateSignatureError() from error
+        except AirQualityParametersEmptyError as error:
+            raise EmptyAirQualityParametersError() from error
         return Response(status=status.HTTP_201_CREATED)
 
     @action(

@@ -26,4 +26,12 @@ class SignatureStageError(Exception):
 
 
 class SignatureDuplicateError(Exception):
-   pass 
+   pass
+
+
+class AirAnalysisConsistencyError(Exception):
+   pass
+
+
+class AirQualityParametersEmptyError(Exception):
+   pass

@@ -6,7 +6,7 @@ from collections import Counter
 from django.utils import timezone
 from rest_framework import serializers
 
-from workpermit.models import Position, WorkType, SignedParameters
+from workpermit.models import Position, WorkType, SignedParameters, CustomUser
 
 
 def validate_user_is_active(user):
@@ -39,7 +39,7 @@ def validate_membership(child, parent, parent_field):
             f'{child} не относится к {parent}'
         )
 
-def validate_no_duplicate_users(value):
+def validate_no_duplicate_users(value, crew_member):
     users = [item['user'] for item in value] 
     counts = Counter(users)
     duplicates = [user for user, count in counts.items() if count > 1]
@@ -47,7 +47,17 @@ def validate_no_duplicate_users(value):
     if duplicates:
         names = ", ".join(item.get_full_name() for item in duplicates)
         raise serializers.ValidationError(
-            f'Члены бригады повторяются: {names}'
+            f'{crew_member} повторяются: {names}'
+    )
+
+def validate_no_intersection(crew_composition_set, member_another_department_set):
+    intersection = crew_composition_set & member_another_department_set
+    if not intersection:
+        return
+    users = CustomUser.objects.filter(id__in=intersection).select_related('employee')
+    names = ", ".join(item.get_full_name() for item in users)
+    raise serializers.ValidationError(
+        f'Пользователи {names} есть и в составе бригады и в составе другого отдела.'
     )
 
 def validate_start_datetime_not_in_past(data, start_datetime):
@@ -90,3 +100,5 @@ def validate_air_analysis_mandatory(mandatory, air_analysis_mandatory, verbose_n
         raise serializers.ValidationError(
             f'Анализ воздушной среды обязателен для {verbose_name}'
         )
+
+

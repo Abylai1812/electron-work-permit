@@ -41,3 +41,11 @@ class DuplicateSignatureError(APIException):
 class TaskAbsentSignatureError(APIException):
     status_code = 404
     default_detail = 'Ошибка! Отсуствует задача или чужая задача.'
+
+
+class EmptyAirQualityParametersError(APIException):
+    status_code = 409
+    default_detail = 'Ошибка! Отсуствует показатели анализа воздушной среды.'
+    
+    
+

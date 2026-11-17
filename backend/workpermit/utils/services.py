@@ -2,9 +2,18 @@
 """
 
 from django.utils import timezone
-
-from workpermit.models import CrewComposition, WorkPermit, SignedParameters, CustomUser, Signature
 from django.db import IntegrityError, transaction
+
+from workpermit.models import (
+    CrewComposition,
+    WorkPermit,
+    SignedParameters,
+    CustomUser,
+    Signature,
+    MemberOfAnotherDepartment,
+    AirAnalysis,
+    AirQualityParameters
+)
 
 from workpermit.errors import (
     NumberWorkPermitError,
@@ -13,7 +22,9 @@ from workpermit.errors import (
     SignatureDuplicateError,
     SignatureStatusError,
     SignatureStageError,
-    SignatureTaskAbsentError
+    SignatureTaskAbsentError,
+    AirAnalysisConsistencyError,
+    AirQualityParametersEmptyError
 )
 
 
@@ -40,8 +51,20 @@ def create_crew_compositions_set(work_permit, crew_compositions):
     ]
     CrewComposition.objects.bulk_create(crew_compositions_list)
 
+# Функция повторяет что выше надо их переписать чтобы не было повторений
+def create_member_another_department_set(work_permit, member_another_departments): 
+    member_another_department_list = [
+        MemberOfAnotherDepartment(
+            user=item['user'],
+            work_permit=work_permit,
+            **get_data_users(item['user']),
+        ) for item in member_another_departments
+    ]
+    MemberOfAnotherDepartment.objects.bulk_create(member_another_department_list)
+
 def create_work_permit_with_crew(validated_data):
     crew_compositions_data = validated_data.pop('crew_compositions')
+    member_another_departments_data = validated_data.pop('member_another_departments', [])
     current_year = timezone.now().year
     attempts = 3
 
@@ -65,6 +88,7 @@ def create_work_permit_with_crew(validated_data):
                     **validated_data
                 )
                 create_crew_compositions_set(work_permit, crew_compositions_data)
+                create_member_another_department_set(work_permit, member_another_departments_data)
                 return work_permit
     
         except IntegrityError as exc:
@@ -118,10 +142,13 @@ def get_data_role_users(work_permit): # здесь надо написать ч�
         model.CREW_MEMBER: 
             CustomUser.objects.filter(crew_compositions__work_permit=work_permit)
     }
-    if work_permit.another_department_mandatory:
-        data[model.ANOTHER_DEPARTMENT] = CustomUser.objects.filter(
-            another_departments__work_permit=work_permit
+    if work_permit.member_another_department_mandatory:
+        data[model.MEMBER_ANOTHER_DEPARTMENTS] = CustomUser.objects.filter(
+            member_another_departments__work_permit=work_permit
         )
+    if work_permit.air_analysis_mandatory:
+        data[model.LABORATORY_TECHNICIAN] = (work_permit.laboratory_technician,)
+   
     for mandatory_attr, model_key, user_attr in roles:  
         if getattr(work_permit, mandatory_attr):
             user = getattr(work_permit, user_attr)
@@ -147,6 +174,7 @@ def create_task_signature(work_permit):
     with transaction.atomic():
         work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
         if work_permit.status == status.DRAFT:
+            create_air_analysis(work_permit)
             create_signature_set(work_permit, stage=stage)
             work_permit.status = status.APPROVAL
             work_permit.save(update_fields=['status'])
@@ -162,6 +190,7 @@ def create_task_signature(work_permit):
 def sign_task(work_permit, task_id, user):
     status = WorkPermit.StatusWorkPermit
     stage = SignedParameters.Stage
+    role = SignedParameters.Role
     with transaction.atomic():
         work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
         try:
@@ -180,6 +209,11 @@ def sign_task(work_permit, task_id, user):
             raise SignatureStageError('Ошибка! Этап не соответсвует ожидаемому.')
         if Signature.objects.filter(signed_parameters=task).exists():
             raise SignatureDuplicateError('Ошибка! Уже подписано.')
+        if (
+            task.role == role.LABORATORY_TECHNICIAN 
+            and AirQualityParameters.objects.filter(air_analysis__work_permit = work_permit).exists()
+        ):
+            raise AirQualityParametersEmptyError('Отсуствует показатели анализа воздушной среды.')
         signature = Signature.objects.create(signed_parameters=task)
         if not SignedParameters.objects.filter( # здесь нужен select_related 
             stage=stage.APPROVAL,
@@ -190,3 +224,16 @@ def sign_task(work_permit, task_id, user):
             work_permit.save(update_fields=['status'])
         return signature
    
+def create_air_analysis(work_permit):
+    if bool(work_permit.air_analysis_mandatory) != bool(work_permit.laboratory_technician):
+        raise AirAnalysisConsistencyError(
+            'Нарушена целостность: статус обязательности анализа воздуха не совпадает с назначением лаборанта.'
+        )
+    if not work_permit.air_analysis_mandatory:
+        return None
+    return AirAnalysis.objects.create(work_permit=work_permit)
+    
+    
+
+
+     

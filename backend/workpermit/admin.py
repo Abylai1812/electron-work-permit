@@ -48,7 +48,7 @@ class WorkTypeAdmin(admin.ModelAdmin):
         'air_analysis_mandatory',
         'fers_mandatory',
         'grs_mandatory',
-        'another_department_mandatory',
+        'member_another_department_mandatory',
     )
     list_filter = ('work_category',)
     search_fields = ('name', 'work_category__name',)

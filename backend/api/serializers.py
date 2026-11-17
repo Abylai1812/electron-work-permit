@@ -21,7 +21,9 @@ from workpermit.models import (
     Employee,
     CrewComposition,
     WorkPermit,
-    SignedParameters
+    SignedParameters,
+    MemberOfAnotherDepartment,
+    CustomUser
 )
 
 from api.validators import (
@@ -35,7 +37,8 @@ from api.validators import (
     validate_mandatory_safety_services,
     validate_safety_services_user,
     validate_air_analysis_mandatory,
-    validate_user_role_fers
+    validate_user_role_fers,
+    validate_no_intersection,
 )
 from api.exception import UniqueNumberError,CrewCompositionError
 from workpermit.utils.services import (
@@ -90,7 +93,7 @@ class WorkTypeSerializer(serializers.ModelSerializer):
         model = WorkType
         fields = (
         'id', 'name', 'air_analysis_mandatory',
-        'fers_mandatory', 'grs_mandatory', 'another_department_mandatory'
+        'fers_mandatory', 'grs_mandatory', 'member_another_department_mandatory'
         )
 
 
@@ -263,10 +266,29 @@ class CrewCompositionSerializer(serializers.ModelSerializer):
         return user
 
 
+class MemberOfAnotherDepartmentSerializer(serializers.ModelSerializer):
+    """Сериализатор члена другого отдела."""
+    
+    class Meta:
+        """Мета-класс для настройки сериализатора MemberOfAnotherDepartmentSerializer."""
+
+        model = MemberOfAnotherDepartment
+        fields = CrewCompositionSerializer.Meta.fields
+        read_only_fields = CrewCompositionSerializer.Meta.read_only_fields
+
+    def validate_user(self, user):
+        validate_user_is_active(user)
+        return user
+
+
 class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
     """Сериализатор создание и обноаление наряд-допуска."""
 
     crew_compositions = CrewCompositionSerializer(many=True, allow_empty=False)
+    member_another_departments = MemberOfAnotherDepartmentSerializer(
+        many=True,
+        required=False
+    )
 
     class Meta:
         """Мета-класс для настройки сериализатора WorkPermitCreateUpdateSerializer."""
@@ -288,7 +310,7 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
             'air_analysis_mandatory',
             'fers_mandatory',
             'grs_mandatory',
-            'another_department_mandatory',
+            'member_another_department_mandatory',
             'crew_compositions',
             'number',
             'creator',
@@ -296,6 +318,8 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
             'created_at',
             'fers_user',
             'grs_user',
+            'member_another_departments',
+            'laboratory_technician'
         )
         read_only_fields = (
             'id',
@@ -334,13 +358,16 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         return permit_approver
 
     def validate_crew_compositions(self, value):
-        validate_no_duplicate_users(value)
+        validate_no_duplicate_users(value, 'Член бригады')
+        return value
+
+    def validate_member_another_departments(self, value):
+        validate_no_duplicate_users(value, 'Член другого отдела')
         return value
 
     def validate_fers_user(self, fers_user):
         validate_user_role_fers(fers_user)
         return fers_user
-
 
     def validate(self, data): # здесь надо разобраться откуда берутся 
         def get_value(field): # отличие data['поле'] и data.get('поле') и self.instance.поле
@@ -349,6 +376,15 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
             if self.instance is not None:
                 return getattr(self.instance, field)
             return None
+
+        def get_users_ids(field):
+            if field in data:
+                return {item['user'].id for item in data[field]}
+            if self.instance is not None:
+                return set(
+                    getattr(self.instance, field).values_list('user_id', flat=True)
+                )
+            return set()
     
         start_datetime = get_value('work_start_datetime')
         end_datetime = get_value('work_end_datetime')
@@ -363,6 +399,10 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         grs_user = get_value('grs_user')
         grs_mandatory = get_value('grs_mandatory')
         air_analysis_mandatory = get_value('air_analysis_mandatory')
+        laboratory_technician = get_value('laboratory_technician')
+        member_another_department_mandatory = get_value('member_another_department_mandatory')
+        member_another_department_set = get_users_ids('member_another_departments')
+        crew_composition_set = get_users_ids('crew_compositions')
 
         validate_membership(department, organization, 'organization')
         validate_membership(section, department, 'department')
@@ -374,6 +414,17 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         validate_mandatory_safety_services(work_type, air_analysis_mandatory, 'air_analysis_mandatory')
         validate_safety_services_user(fers_mandatory, fers_user, 'ПАСЧ')
         validate_safety_services_user(grs_mandatory, grs_user, 'ГСС')
+        validate_safety_services_user(
+            member_another_department_mandatory,
+            member_another_department_set,
+            'Член другой организации' 
+        )
+        validate_safety_services_user(
+            air_analysis_mandatory,
+            laboratory_technician,
+            'Лаборант анализ воздуха'
+        )
+        validate_no_intersection(crew_composition_set, member_another_department_set)
         validate_air_analysis_mandatory(fers_mandatory, air_analysis_mandatory, 'ПАСЧ')
         validate_air_analysis_mandatory(grs_mandatory, air_analysis_mandatory, 'ГСС')
 
