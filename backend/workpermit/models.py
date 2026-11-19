@@ -4,6 +4,7 @@
 """
 
 from django.contrib.auth.models import AbstractUser
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from workpermit.managers import CustomUserManager
@@ -491,7 +492,10 @@ class AirQualityParameters(models.Model):
     )
     air_quality_monitor = models.CharField('Оборудование', max_length=150, blank=False)
     name = models.CharField('Название', max_length=256)
-    airborne_concentration = models.FloatField('Концентрация вещества')
+    airborne_concentration = models.FloatField(
+        'Концентрация вещества',
+        validators=[MinValueValidator(0.0, message='Концентрация вещества не может быть отрицательной')]
+    )
     measurement_unit = models.CharField('Единица измерения', max_length=64)
 
     class Meta:

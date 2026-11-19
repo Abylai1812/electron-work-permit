@@ -23,7 +23,8 @@ from workpermit.models import (
     WorkPermit,
     SignedParameters,
     MemberOfAnotherDepartment,
-    CustomUser
+    CustomUser,
+    AirQualityParameters
 )
 
 from api.validators import (
@@ -39,6 +40,7 @@ from api.validators import (
     validate_air_analysis_mandatory,
     validate_user_role_fers,
     validate_no_intersection,
+    validate_is_non_negative
 )
 from api.exception import UniqueNumberError,CrewCompositionError
 from workpermit.utils.services import (
@@ -486,3 +488,35 @@ class MyTasksToSignSerializer(serializers.ModelSerializer):
                 'role'
             )
             read_only_fields = fields
+
+
+class AirQualityParametersSerializer(serializers.ModelSerializer):
+    """Сериализатор анализ воздушной среды."""
+
+    class Meta:
+        """Мета-класс для настройки сериализатора AirQualityParametersSerializer."""
+        model = AirQualityParameters
+        fields = (
+            'id',
+            'air_quality_monitor',
+            'name',
+            'measurement_unit',
+            'airborne_concentration'
+        )
+
+class EnterAirAnalysisSerializer(serializers.Serializer):
+
+    air_quality_parameters = AirQualityParametersSerializer(many=True, allow_empty=False)
+
+    def validate_air_quality_parameters(self): # напиши полностью
+        pass
+
+
+
+
+
+
+
+
+
+

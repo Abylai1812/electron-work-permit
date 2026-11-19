@@ -209,10 +209,10 @@ def sign_task(work_permit, task_id, user):
             raise SignatureStageError('Ошибка! Этап не соответсвует ожидаемому.')
         if Signature.objects.filter(signed_parameters=task).exists():
             raise SignatureDuplicateError('Ошибка! Уже подписано.')
-        if (
+        if ( 
             task.role == role.LABORATORY_TECHNICIAN 
-            and AirQualityParameters.objects.filter(air_analysis__work_permit = work_permit).exists()
-        ):
+            and not AirQualityParameters.objects.filter(air_analysis__work_permit = work_permit).exists()
+        ): # здесь надо подумать насчет повторного пост запроса от лаборанта или нельзя
             raise AirQualityParametersEmptyError('Отсуствует показатели анализа воздушной среды.')
         signature = Signature.objects.create(signed_parameters=task)
         if not SignedParameters.objects.filter( # здесь нужен select_related 
@@ -233,7 +233,8 @@ def create_air_analysis(work_permit):
         return None
     return AirAnalysis.objects.create(work_permit=work_permit)
     
-    
+
+def entry_of_analysis_results(user, work_permit):    
 
 
      
