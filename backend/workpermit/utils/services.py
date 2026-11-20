@@ -232,9 +232,44 @@ def create_air_analysis(work_permit):
     if not work_permit.air_analysis_mandatory:
         return None
     return AirAnalysis.objects.create(work_permit=work_permit)
+
+def create_air_analysis_parameters_set(work_permit, air_analysis_parameters): 
+    air_analysis_parameters_list = [
+        AirQualityParameters(
+            user=item['user'],
+            work_permit=work_permit,
+            **get_data_users(item['user']),
+        ) for item in air_analysis_parameters
+    ]
+    AirQualityParameters.objects.bulk_create(air_analysis_parameters_list)
     
 
-def entry_of_analysis_results(user, work_permit):    
+def entry_of_analysis_results(user, work_permit, air_analysis_parameters):
+    status = WorkPermit.StatusWorkPermit
+    stage = SignedParameters.Stage
+    role = SignedParameters.Role.LABORATORY_TECHNICIAN
+    with transaction.atomic():
+        work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
+        try:
+            task = SignedParameters.objects.select_for_update().get( 
+                user=user,
+                work_permit=work_permit,
+                role=role
+            )
+        except SignedParameters.DoesNotExist as error:
+            raise SignatureTaskAbsentError(
+                'Ошибка! Отсутствует задача для подписи или задача чужая.'
+            ) from error
+        if work_permit.status != status.APPROVAL: # здесь можно через словарь для продление и закрытие 
+            raise SignatureStatusError('Ошибка! Статус наряда не соответсвует ожидаемому.')
+        if task.stage != stage.APPROVAL:
+            raise SignatureStageError('Ошибка! Этап не соответсвует ожидаемому.')
+        if Signature.objects.filter(signed_parameters=task).exists():
+            raise SignatureDuplicateError('Ошибка! Уже подписано.')
+
+        
+
+
 
 
      
