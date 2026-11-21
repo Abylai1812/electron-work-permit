@@ -233,18 +233,20 @@ def create_air_analysis(work_permit):
         return None
     return AirAnalysis.objects.create(work_permit=work_permit)
 
-def create_air_analysis_parameters_set(work_permit, air_analysis_parameters): 
-    air_analysis_parameters_list = [
+def create_air_analysis_parameters_set(air_analysis, air_quality_parameters): 
+    air_quality_parameters_list = [
         AirQualityParameters(
-            user=item['user'],
-            work_permit=work_permit,
-            **get_data_users(item['user']),
-        ) for item in air_analysis_parameters
+            air_analysis=air_analysis,
+            name=item['name'],
+            air_quality_monitor=item['air_quality_monitor'],
+            measurement_unit=item['measurement_unit'],
+            airborne_concentration=item['airborne_concentration']
+        ) for item in air_quality_parameters
     ]
-    AirQualityParameters.objects.bulk_create(air_analysis_parameters_list)
+    AirQualityParameters.objects.bulk_create(air_quality_parameters_list)
     
 
-def entry_of_analysis_results(user, work_permit, air_analysis_parameters):
+def entry_of_analysis_results(user, work_permit, air_quality_parameters):
     status = WorkPermit.StatusWorkPermit
     stage = SignedParameters.Stage
     role = SignedParameters.Role.LABORATORY_TECHNICIAN
