@@ -35,3 +35,7 @@ class AirAnalysisConsistencyError(Exception):
 
 class AirQualityParametersEmptyError(Exception):
    pass
+
+
+class AirAnalysisAbsentError(Exception):
+   pass

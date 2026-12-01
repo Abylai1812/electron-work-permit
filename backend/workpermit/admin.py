@@ -8,7 +8,8 @@ from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 from workpermit.models import (
     Organization, Department, Section,
     WorkCategory, WorkType, Position,
-    RoleWorkPermit, Employee, CustomUser
+    RoleWorkPermit, Employee, CustomUser,
+    WorkPermit
 )
 
 # Надо полностью написать эту часть 
@@ -134,3 +135,34 @@ class CustomUserAdmin(UserAdmin):
             ),
         }),
     )
+
+
+@admin.register(WorkPermit)
+class WorkPermitAdmin(admin.ModelAdmin):
+    list_display = (
+            'id',
+            'number', 
+            'creator',
+            'created_at',
+            'status',
+            'work_type',
+            'organization',
+            'department',
+            'section',
+            'permit_holder',
+            'permit_issuer',
+            'responsible_manager',
+            'permit_approver',
+            'work_location',
+            'work_location',
+            'work_description',
+            'work_start_datetime',
+            'work_end_datetime',
+            'air_analysis_mandatory',
+            'fers_mandatory',
+            'grs_mandatory',            
+            'member_another_department_mandatory',
+            'laboratory_technician', 
+            'fers_user',
+            'grs_user'
+        )

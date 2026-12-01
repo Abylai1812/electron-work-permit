@@ -24,7 +24,8 @@ from workpermit.errors import (
     SignatureStageError,
     SignatureTaskAbsentError,
     AirAnalysisConsistencyError,
-    AirQualityParametersEmptyError
+    AirQualityParametersEmptyError,
+    AirAnalysisAbsentError
 )
 
 
@@ -240,11 +241,11 @@ def create_air_analysis_parameters_set(air_analysis, air_quality_parameters):
             name=item['name'],
             air_quality_monitor=item['air_quality_monitor'],
             measurement_unit=item['measurement_unit'],
+            permissible_concentration=item['permissible_concentration'],
             airborne_concentration=item['airborne_concentration']
         ) for item in air_quality_parameters
     ]
     AirQualityParameters.objects.bulk_create(air_quality_parameters_list)
-    
 
 def entry_of_analysis_results(user, work_permit, air_quality_parameters):
     status = WorkPermit.StatusWorkPermit
@@ -268,6 +269,18 @@ def entry_of_analysis_results(user, work_permit, air_quality_parameters):
             raise SignatureStageError('Ошибка! Этап не соответсвует ожидаемому.')
         if Signature.objects.filter(signed_parameters=task).exists():
             raise SignatureDuplicateError('Ошибка! Уже подписано.')
+        try:
+            air_analysis = work_permit.air_analyses.get()
+        except AirAnalysis.DoesNotExist as error: # здесь надо изменить ошибку для будущего продления
+            raise AirAnalysisAbsentError(
+                'Ошибка! Отсуствует анализ воздушной среды.' 
+            ) from error
+
+        create_air_analysis_parameters_set(
+            air_analysis=air_analysis,
+            air_quality_parameters=air_quality_parameters
+        )
+    
 
         
 

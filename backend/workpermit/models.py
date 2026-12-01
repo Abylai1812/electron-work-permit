@@ -372,7 +372,7 @@ class WorkPermit(models.Model):
         """Мета-класс для настройки модели WorkPermit."""
 
         verbose_name = 'Наряд-допуск.'
-        verbose_name_plural = 'Наряд-допуски.'
+        verbose_name_plural = 'Наряд-допуск'
 
     def __str__(self):
         """Возвращает строковое представление номер наряд-допуска."""
@@ -492,6 +492,10 @@ class AirQualityParameters(models.Model):
     )
     air_quality_monitor = models.CharField('Оборудование', max_length=150, blank=False)
     name = models.CharField('Название', max_length=256)
+    permissible_concentration = models.FloatField(
+        'Допустимая концентрация вещества',
+        validators=[MinValueValidator(0.0, message='Допустимая концентрация вещества не может быть отрицательной')]
+    )
     airborne_concentration = models.FloatField(
         'Концентрация вещества',
         validators=[MinValueValidator(0.0, message='Концентрация вещества не может быть отрицательной')]

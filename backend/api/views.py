@@ -36,17 +36,23 @@ from api.serializers import (
     UserSerializer,
     WorkPermitCreateUpdateSerializer,
     SignedParametersSerializer,
-    MyTasksToSignSerializer
+    MyTasksToSignSerializer,
+    EnterAirAnalysisSerializer
 )
 from api.permissions import IsEngineer, IsCreatorOrReadOnly, IsCrewMember
-from workpermit.utils.services import create_task_signature, sign_task
+from workpermit.utils.services import (
+    create_task_signature,
+    sign_task,
+    entry_of_analysis_results
+)
 from workpermit.errors import (
     StatusWorkPermitError,
     SignatureTaskAbsentError,
     SignatureDuplicateError,
     SignatureStageError,
     SignatureStatusError,
-    AirQualityParametersEmptyError
+    AirQualityParametersEmptyError,
+    AirAnalysisAbsentError
 )
 from api.exception import (
     WorkPermitStatusError,
@@ -54,7 +60,8 @@ from api.exception import (
     StatusSignatureError,
     DuplicateSignatureError,
     TaskAbsentSignatureError,
-    EmptyAirQualityParametersError
+    EmptyAirQualityParametersError,
+    AnalysisAbsentAirError
 )
 
 
@@ -273,6 +280,36 @@ class WorkPermitViewSet(viewsets.ModelViewSet):
             )
         serializer = self.get_serializer(tasks, many=True)
         return Response(serializer.data)
+
+    @action(
+        detail=True,
+        methods=['post'],
+        serializer_class=EnterAirAnalysisSerializer,
+        permission_classes=(IsAuthenticated,),# временное решение здесь нужен другое
+        url_path='analysis'
+    )
+    def enter_of_the_analysis_results(self, request, pk=None):
+        work_permit = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        air_quality_parameters = serializer.validated_data['air_quality_parameters']
+        try:
+            entry_of_analysis_results(
+                work_permit=work_permit,
+                user=request.user,
+                air_quality_parameters=air_quality_parameters
+            )
+        except AirAnalysisAbsentError as error:
+            raise AnalysisAbsentAirError() from error
+        except SignatureTaskAbsentError as error:
+            raise TaskAbsentSignatureError() from error
+        except SignatureStatusError as error:
+            raise StatusSignatureError() from error
+        except SignatureStageError as error:
+            raise StageSignatureError() from error
+        except SignatureDuplicateError as error:
+            raise DuplicateSignatureError() from error
+        return Response(status=status.HTTP_201_CREATED)
 
 
         
