@@ -108,11 +108,13 @@ def update_work_permit(validated_data, instance):
         with transaction.atomic():
             instance = WorkPermit.objects.select_for_update().get(id=instance.id)
             if crew_compositions_data is not None:
-                old_member_ids = set(instance.crew_compositions.values_list('user_id', flat=True))
+                old_member_ids = set(instance.crew_compositions.filter(
+                    extension__isnull=True).values_list('user_id', flat=True
+                ))
                 new_member_ids = {item['user'].id for item in crew_compositions_data}
                 delete_id = old_member_ids - new_member_ids
-                append_id = new_member_ids - old_member_ids
-                instance.crew_compositions.filter(user_id__in=delete_id).delete()
+                append_id = new_member_ids - old_member_ids    
+                instance.crew_compositions.filter(user_id__in=delete_id, extension__isnull=True).delete()
                 crew_composition_append_data =  [
                     item for item in crew_compositions_data if item['user'].id in append_id
                 ]
@@ -141,11 +143,15 @@ def get_data_role_users(work_permit): # здесь надо написать ч�
         model.RESPONSIBLE_MANAGER: (work_permit.responsible_manager,),
         model.PERMIT_APPROVER: (work_permit.permit_approver,),
         model.CREW_MEMBER: 
-            CustomUser.objects.filter(crew_compositions__work_permit=work_permit)
+            CustomUser.objects.filter(
+                crew_compositions__work_permit=work_permit,
+                crew_compositions__extension__isnull=True
+            )
     }
     if work_permit.member_another_department_mandatory:
         data[model.MEMBER_ANOTHER_DEPARTMENTS] = CustomUser.objects.filter(
-            member_another_departments__work_permit=work_permit
+            member_another_departments__work_permit=work_permit,
+            member_another_departments__extension__isnull=True
         )
     if work_permit.air_analysis_mandatory:
         data[model.LABORATORY_TECHNICIAN] = (work_permit.laboratory_technician,)
@@ -280,11 +286,7 @@ def entry_of_analysis_results(user, work_permit, air_quality_parameters):
             air_analysis=air_analysis,
             air_quality_parameters=air_quality_parameters
         )
-    
-
-        
 
 
 
 
-     

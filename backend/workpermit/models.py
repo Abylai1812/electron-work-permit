@@ -6,6 +6,7 @@
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import Q
 
 from workpermit.managers import CustomUserManager
 
@@ -200,10 +201,6 @@ class Employee(models.Model):
 class CustomUser(AbstractUser):
     """Модель Пользователей унаследован от AbstractUser."""
 
-    # class SystemRole(models.TextChoices):
-    #     USER = 'user', 'User'
-    #     ADMIN = 'admin', 'Admin'
-
     USERNAME_FIELD = 'uin'
     REQUIRED_FIELDS = ['employee']
     objects = CustomUserManager()
@@ -223,12 +220,6 @@ class CustomUser(AbstractUser):
         related_name='user_account',
         verbose_name='Сотрудник',
     )
-    # system_role = models.CharField(
-    #     verbose_name='Роль',
-    #     max_length=20,
-    #     choices=SystemRole.choices,
-    #     default=SystemRole.USER,
-    # )
 
     class Meta(AbstractUser.Meta):
         """Мета-класс для настройки модели User."""
@@ -251,14 +242,6 @@ class CustomUser(AbstractUser):
     def __str__(self):
         """Возвращает строковое представление ФИО пользователя."""
         return f'{self.employee.last_name} {self.employee.first_name}'
-
-    # @property
-    # def is_user(self):
-    #     return self.system_role == self.SystemRole.USER
-
-    # @property
-    # def is_admin(self):
-    #     return self.system_role == self.SystemRole.ADMIN or self.is_superuser
 
 
 class WorkPermit(models.Model):
@@ -378,6 +361,47 @@ class WorkPermit(models.Model):
         """Возвращает строковое представление номер наряд-допуска."""
         return self.number
 
+
+class Extension(models.Model):
+    """Модель продление наряд-допуска."""
+
+    work_permit = models.ForeignKey(
+        WorkPermit,
+        on_delete=models.PROTECT,
+        related_name='extensions',
+        verbose_name='Продление наряд-допуска',
+    )
+    laboratory_technician = models.ForeignKey(
+        CustomUser,
+        on_delete=models.PROTECT,
+        related_name='laboratory_technician_extensions',
+        verbose_name='Инженер-лаборант на продлении',
+        blank=True,
+        null=True
+    )
+    number = models.PositiveIntegerField( 
+        verbose_name="Номер продление"
+    )
+    work_start_datetime = models.DateTimeField() 
+    work_end_datetime = models.DateTimeField()
+
+    class Meta:
+        """Мета-класс для настройки модели Extension."""
+
+        verbose_name = 'Продление.'
+        verbose_name_plural = 'Продлении.'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['work_permit', 'number',],
+                name='unique_permit_number'
+            ),
+            models.UniqueConstraint(
+                fields=['work_permit', 'work_start_datetime'],
+                name='unique_permit_start_datetime'
+            )
+        ]
+
+
 class BaseCrewMember(models.Model):
     """Общепринятая модель состав членов рабочий бригады и других организаций."""
 
@@ -416,6 +440,14 @@ class CrewComposition(BaseCrewMember):
         related_name='crew_compositions',
         verbose_name='Пользователь'
     )
+    extension = models.ForeignKey(
+        Extension,
+        on_delete=models.PROTECT,
+        related_name='crew_compositions',
+        verbose_name='Продление',
+        null=True,
+        blank=True
+    )
 
     class Meta:
         """Мета-класс для настройки модели CrewComposition."""
@@ -425,10 +457,16 @@ class CrewComposition(BaseCrewMember):
         constraints = [
             models.UniqueConstraint(
                 fields=['user', 'work_permit'],
+                condition=Q(extension__isnull=True),
                 name='unique_user_work_permit'
+            ),
+            models.UniqueConstraint(
+                fields=['extension', 'user'],
+                condition=Q(extension__isnull=False),
+                name='unique_user_crew_extension'
             )
         ]
-
+        
 
 class MemberOfAnotherDepartment(BaseCrewMember):
     """Составы других организации."""
@@ -445,6 +483,14 @@ class MemberOfAnotherDepartment(BaseCrewMember):
         related_name='member_another_departments',
         verbose_name='Пользователь'
     )
+    extension = models.ForeignKey(
+        Extension,
+        on_delete=models.PROTECT,
+        related_name='another_departments',
+        verbose_name='Продление',
+        null=True,
+        blank=True
+    )
 
     class Meta:
         """Мета-класс для настройки модели MemberOfAnotherDepartment."""
@@ -454,7 +500,13 @@ class MemberOfAnotherDepartment(BaseCrewMember):
         constraints = [
             models.UniqueConstraint(
                 fields=['user', 'work_permit'],
+                condition=Q(extension__isnull=True),
                 name='unique_another_user_work_permit'
+            ),
+            models.UniqueConstraint(
+                fields=['extension', 'user'],
+                condition=Q(extension__isnull=False),
+                name='unique_user_another_extension'
             )
         ]
 
@@ -469,6 +521,14 @@ class AirAnalysis(models.Model):
         verbose_name='Наряд-допуск'
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
+    extension = models.ForeignKey(
+        Extension,
+        on_delete=models.PROTECT,
+        related_name='air_analysis',
+        verbose_name='Продление',
+        null=True,
+        blank=True
+    )
 
     class Meta:
         """Мета-класс для настройки модели AirAnalysis."""
@@ -479,6 +539,18 @@ class AirAnalysis(models.Model):
     # def __str__(self):
     #     """Возвращает строковое представление анализ воздушной среды."""
     #     return #пока не знаю что он должен вернуть или не надо здесь ?
+        constraints = [
+            models.UniqueConstraint(
+                fields=['work_permit',],
+                condition=Q(extension__isnull=True),
+                name='unique_permit'
+            ),
+            models.UniqueConstraint(
+                fields=['extension'],
+                condition=Q(extension__isnull=False),
+                name='unique_extension'
+            )
+        ]
 
 
 class AirQualityParameters(models.Model):
@@ -512,8 +584,7 @@ class AirQualityParameters(models.Model):
         """Возвращает строковое представление показатели анализа воздушной среды."""
         return self.name
 
-# здесь надо подумать что будет при продлении 1,2,3 раз
-# создать счетчик или еще одну модель Продление у каждого свои плюсы и минусы
+
 class SignedParameters(models.Model):
     """Модель параметры подписи."""
 
@@ -556,7 +627,14 @@ class SignedParameters(models.Model):
         max_length=256,
         choices=Stage.choices,
     )
-    # status = ?
+    extension = models.ForeignKey(
+        Extension,
+        on_delete=models.PROTECT,
+        related_name='signed_parameters',
+        verbose_name='Продление',
+        null=True,
+        blank=True
+    )
 
     class Meta:
         """Мета-класс для настройки модели SignedParameters."""
@@ -566,7 +644,20 @@ class SignedParameters(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['user', 'work_permit', 'role', 'stage'],
-                name='unique_user_permit_role_stage'
+                condition=Q(extension__isnull=True),
+                name='unique_user_permit_role'
+            ),
+            models.UniqueConstraint(
+                fields=['extension', 'user', 'role'],
+                condition=Q(extension__isnull=False),
+                name='unique_user_extension'
+            ),
+            models.CheckConstraint(
+                check=(
+                    Q(stage='extension', extension__isnull=False)
+                    | ~Q(stage='extension') & Q(extension__isnull=True)
+                ),
+                name='check_stage_extension_consistency'
             )
         ]
 
@@ -589,3 +680,4 @@ class Signature(models.Model):
         verbose_name = 'Подпись'
         verbose_name_plural = 'Подписи'
     
+
