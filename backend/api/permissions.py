@@ -42,4 +42,5 @@ class IsCrewMember(permissions.BasePermission):
         return request.user.is_authenticated
 
     def has_object_permission(self, request, view, obj):
-        return obj.crew_compositions.filter(user=request.user).exists()
+        return obj.crew_compositions.filter(user=request.user).exists() # здесь нужно рядом с crew_compositions нужен member_another_departments
+

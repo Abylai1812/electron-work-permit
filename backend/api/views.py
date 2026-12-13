@@ -37,13 +37,15 @@ from api.serializers import (
     WorkPermitCreateUpdateSerializer,
     SignedParametersSerializer,
     MyTasksToSignSerializer,
-    EnterAirAnalysisSerializer
+    EnterAirAnalysisSerializer,
+    ExtensionSerializer
 )
 from api.permissions import IsEngineer, IsCreatorOrReadOnly, IsCrewMember
 from workpermit.utils.services import (
     create_task_signature,
     sign_task,
-    entry_of_analysis_results
+    entry_of_analysis_results,
+    extend_work_permit
 )
 from workpermit.errors import (
     StatusWorkPermitError,
@@ -52,7 +54,9 @@ from workpermit.errors import (
     SignatureStageError,
     SignatureStatusError,
     AirQualityParametersEmptyError,
-    AirAnalysisAbsentError
+    AirAnalysisAbsentError,
+    ExtensionLimitExceededError,
+    ExtensionWindowMissedError
 )
 from api.exception import (
     WorkPermitStatusError,
@@ -61,7 +65,9 @@ from api.exception import (
     DuplicateSignatureError,
     TaskAbsentSignatureError,
     EmptyAirQualityParametersError,
-    AnalysisAbsentAirError
+    AnalysisAbsentAirError,
+    LimitExceededExtensionError,
+    WindowMissedExtensionError
 )
 
 
@@ -310,6 +316,28 @@ class WorkPermitViewSet(viewsets.ModelViewSet):
         except SignatureDuplicateError as error:
             raise DuplicateSignatureError() from error
         return Response(status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=['post'],
+        serializer_class=ExtensionSerializer,
+        permission_classes=(IsAuthenticated,),# временное решение здесь нужен другое
+        url_path='extension'
+    )
+    def extend_the_work_permit(self, request, pk=None):
+        work_permit = self.get_object()
+        try:
+            extensions = extend_work_permit(work_permit=work_permit)
+        except ExtensionLimitExceededError as error:
+            raise LimitExceededExtensionError() from error
+        except ExtensionWindowMissedError as error:
+            raise WindowMissedExtensionError() from error
+        except StatusWorkPermitError as error:
+            raise WorkPermitStatusError() from error
+        serializer = self.get_serializer(extensions)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+        
 
 
         

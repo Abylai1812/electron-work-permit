@@ -12,7 +12,8 @@ from workpermit.models import (
     Signature,
     MemberOfAnotherDepartment,
     AirAnalysis,
-    AirQualityParameters
+    AirQualityParameters,
+    Extension
 )
 
 from workpermit.errors import (
@@ -25,8 +26,10 @@ from workpermit.errors import (
     SignatureTaskAbsentError,
     AirAnalysisConsistencyError,
     AirQualityParametersEmptyError,
-    AirAnalysisAbsentError
+    AirAnalysisAbsentError,
+    ExtensionWindowMissedError
 )
+from workpermit.utils.datetime_utils import get_next_window
 
 
 def get_data_users(user): # надо оптимизировать запросы position,section,department,organization
@@ -42,11 +45,12 @@ def get_data_users(user): # надо оптимизировать запросы
     }   
     return data
 
-def create_crew_compositions_set(work_permit, crew_compositions):
+def create_crew_compositions_set(work_permit, crew_compositions, extension=None):
     crew_compositions_list = [
         CrewComposition(
             user=item['user'],
             work_permit=work_permit,
+            extension=extension,
             **get_data_users(item['user']),
         ) for item in crew_compositions
     ]
@@ -100,25 +104,43 @@ def create_work_permit_with_crew(validated_data):
                 continue
             raise NumberWorkPermitError('Ошибка! Номер занят для создание!') from exc
 
-def update_work_permit(validated_data, instance):
-    crew_compositions_data = validated_data.pop('crew_compositions', None)
-    append_id = set()
 
+def update_crew(instance, validated_data, crew):
+    crew_compositions_data = validated_data.pop(crew, None)
+    crews = getattr(instance, crew)
+    if crew_compositions_data is not None:
+        old_member_ids = set(crews.filter(
+            extension=None).values_list('user_id', flat=True
+        ))
+        new_member_ids = {item['user'].id for item in crew_compositions_data}
+        delete_id = old_member_ids - new_member_ids
+        append_id = new_member_ids - old_member_ids    
+        crews.filter(user_id__in=delete_id, extension=None).delete()
+        crew_composition_append_data =  [
+            item for item in crew_compositions_data if item['user'].id in append_id
+        ]
+        return crew_composition_append_data
+    return []
+    
+def update_work_permit(validated_data, instance):
     try:
         with transaction.atomic():
             instance = WorkPermit.objects.select_for_update().get(id=instance.id)
-            if crew_compositions_data is not None:
-                old_member_ids = set(instance.crew_compositions.filter(
-                    extension__isnull=True).values_list('user_id', flat=True
-                ))
-                new_member_ids = {item['user'].id for item in crew_compositions_data}
-                delete_id = old_member_ids - new_member_ids
-                append_id = new_member_ids - old_member_ids    
-                instance.crew_compositions.filter(user_id__in=delete_id, extension__isnull=True).delete()
-                crew_composition_append_data =  [
-                    item for item in crew_compositions_data if item['user'].id in append_id
-                ]
-                create_crew_compositions_set(instance, crew_composition_append_data)
+            if instance.status not in (WorkPermit.StatusWorkPermit.DRAFT,):
+                raise StatusWorkPermitError('Ошибка! Не соответсвует статус наряда для редактирование.')
+               
+            create_crew_compositions_set(instance, 
+            update_crew(
+                instance=instance,
+                crew='crew_compositions',
+                validated_data=validated_data
+            ))
+            create_member_another_department_set(instance,
+            update_crew(
+                instance=instance,
+                crew='member_another_departments',
+                validated_data=validated_data
+            ))
 
             for attr,value in validated_data.items():
                 setattr(instance, attr, value)
@@ -126,9 +148,9 @@ def update_work_permit(validated_data, instance):
             instance.save()
             return instance
 
-    except IntegrityError as exc:
-        if not instance.crew_compositions.filter(user_id__in=append_id).exists():
-            raise
+    except IntegrityError as exc: # оставляем так или меняем ?
+        # if not instance.crew_compositions.filter(user_id__in=append_id).exists():
+        #     raise
         raise CrewCompositionWorkPermitError('Ошибка! Нарушено целостность членов бригады!') from exc
 
 def get_data_role_users(work_permit): # здесь надо написать что пользователи если для двух ролей 
@@ -198,6 +220,13 @@ def sign_task(work_permit, task_id, user):
     status = WorkPermit.StatusWorkPermit
     stage = SignedParameters.Stage
     role = SignedParameters.Role
+
+    NEXT_STATUS = {
+        stage.APPROVAL: status.ACTIVE,
+        stage.EXTENSION: status.ACTIVE,
+        stage.CLOSING: status.CLOSED,
+    }
+
     with transaction.atomic():
         work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
         try:
@@ -212,8 +241,8 @@ def sign_task(work_permit, task_id, user):
             ) from error
         if work_permit.status != status.APPROVAL: # здесь можно через словарь для продление и закрытие 
             raise SignatureStatusError('Ошибка! Статус наряда не соответсвует ожидаемому.')
-        if task.stage != stage.APPROVAL:
-            raise SignatureStageError('Ошибка! Этап не соответсвует ожидаемому.')
+        # if task.stage != stage.APPROVAL:
+        #     raise SignatureStageError('Ошибка! Этап не соответсвует ожидаемому.')
         if Signature.objects.filter(signed_parameters=task).exists():
             raise SignatureDuplicateError('Ошибка! Уже подписано.')
         if ( 
@@ -222,12 +251,12 @@ def sign_task(work_permit, task_id, user):
         ): # здесь надо подумать насчет повторного пост запроса от лаборанта или нельзя
             raise AirQualityParametersEmptyError('Отсуствует показатели анализа воздушной среды.')
         signature = Signature.objects.create(signed_parameters=task)
-        if not SignedParameters.objects.filter( # здесь нужен select_related 
-            stage=stage.APPROVAL,
+        if not SignedParameters.objects.filter(
+            stage=task.stage,
             work_permit=work_permit,
             signature__isnull=True,
         ).exists():
-            work_permit.status = status.ACTIVE
+            work_permit.status = NEXT_STATUS[task.stage]
             work_permit.save(update_fields=['status'])
         return signature
    
@@ -286,6 +315,42 @@ def entry_of_analysis_results(user, work_permit, air_quality_parameters):
             air_analysis=air_analysis,
             air_quality_parameters=air_quality_parameters
         )
+
+def extend_work_permit(work_permit):
+    status = WorkPermit.StatusWorkPermit
+    with transaction.atomic():
+        work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
+        if work_permit.status == status.AWAITING_CONFIRMATION:
+            extensions_count = work_permit.extensions.count()
+            start,end = get_next_window(
+                work_permit.work_start_datetime,
+                work_permit.work_end_datetime,
+                extensions_count
+            )
+            if start <= timezone.now():
+                raise ExtensionWindowMissedError(
+                    'Время начала следующей смены уже наступило или прошло.' 
+                    'Продление невозможно — наряд-допуск необходимо закрыть.'
+                )
+            work_permit.status = status.EXTENSION
+            work_permit.save(update_fields=['status'])
+        else:
+            raise StatusWorkPermitError('Ошибка! Статус наряда не соответсвует ожидаемому.')
+        source_extension = (
+            None
+            if extensions_count == 0
+            else work_permit.extensions.get(number=extensions_count)
+        )
+        extension = (
+            Extension.objects.create(
+                work_permit=work_permit,
+                work_start_datetime=start,
+                work_end_datetime=end,
+                number=extensions_count+1
+            )       
+        )
+
+
 
 
 

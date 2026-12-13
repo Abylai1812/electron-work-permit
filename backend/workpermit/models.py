@@ -251,8 +251,9 @@ class WorkPermit(models.Model):
         DRAFT = 'draft', 'Черновик'
         APPROVAL = 'approval', 'Согласование'
         ACTIVE = 'active', 'Активный'
+        AWAITING_CONFIRMATION = 'awaiting_confirmation', 'Ждет подтверждение'
         EXTENSION = 'extension', 'Продление'
-        CLOSING = 'closing', 'Закрытие'
+        CLOSED = 'closed', 'Закрыт'
 
     number = models.CharField(
         max_length=50, 
@@ -486,7 +487,7 @@ class MemberOfAnotherDepartment(BaseCrewMember):
     extension = models.ForeignKey(
         Extension,
         on_delete=models.PROTECT,
-        related_name='another_departments',
+        related_name='member_another_departments',
         verbose_name='Продление',
         null=True,
         blank=True

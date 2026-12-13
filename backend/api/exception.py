@@ -13,6 +13,11 @@ class WorkPermitStatusError(APIException):
     default_detail = 'Ошибка! Статус наряда не соответсвует ожидаемому.'
 
 
+class WorkPermitUpdateStatusError(APIException):
+    status_code = 409
+    default_detail = 'Ошибка! Статус не соответсвует для редактирование наряд-допуска.'
+
+
 class CrewCompositionError(APIException):
     status_code = 409
     default_detail = 'Данные не подлежат изменению данный момент. Попробуйте позже.'
@@ -51,7 +56,19 @@ class EmptyAirQualityParametersError(APIException):
 class AnalysisAbsentAirError(APIException):
     status_code = 404
     default_detail = 'Ошибка! Отсуствует анализ воздушной среды.'
-    
+
+
+class LimitExceededExtensionError(APIException):
+    status_code = 409
+    default_detail = 'Дата продления превышает срок окончания работ, указанный в наряд-допуске.'
+
+
+class WindowMissedExtensionError(APIException):
+    status_code = 409
+    default_detail = ('Ошибка! Время начала следующей смены уже наступило или прошло. '
+    'Продление невозможно — наряд-допуск необходимо закрыть.')
+
+   
 
     
     

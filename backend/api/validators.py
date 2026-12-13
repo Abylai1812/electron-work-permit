@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from workpermit.models import Position, WorkType, SignedParameters, CustomUser
+from workpermit.utils.constants import DAY_START, DAY_END, NIGHT_END, NIGHT_START
 
 
 def validate_user_is_active(user):
@@ -24,11 +25,17 @@ def validate_user_is_engineer(user):
         raise serializers.ValidationError(
             'Сотрудник не является инженером.'
         )
-
+# ниже здесь повторение
 def validate_user_role_fers(user):
     if user.employee.position.role_work_permits == SignedParameters.Role.FERS:
         raise serializers.ValidationError(
             'Сотрудник не является ПАСЧ.'
+        )
+
+def validate_user_role_grs(user):
+    if user.employee.position.role_work_permits == SignedParameters.Role.GRS:
+        raise serializers.ValidationError(
+            'Сотрудник не является ГСС.'
         )
 
 def validate_membership(child, parent, parent_field):
@@ -71,6 +78,25 @@ def validate_end_date_after_start_date(end_datetime, start_datetime):
         raise serializers.ValidationError(
             f'Время {start_datetime} не может быть больше {end_datetime}.'
         )
+
+def validate_shift_window(start_datetime, end_datetime): # разбери как работает полностью каждую строчку
+    start_t = timezone.localtime(start_datetime).time()
+    end_t = timezone.localtime(end_datetime).time()
+    # правило окончания наряда.
+    # Одна смена: окончание в любое время внутри смены, продление запрещено.
+    # Несколько смен: окончание только в конце смены (20:00 / 08:00),
+    # иначе последнее окно продления выйдет за work_end_datetime.
+    # Пока не реализовано: get_next_window бросает ExtensionLimitExceededError.
+    if DAY_START <= start_t < DAY_END:
+        if not (DAY_START < end_t <= DAY_END):
+            raise  serializers.ValidationError(
+                'Для дневного наряда окончание должно быть в промежутке после 08:00 до 20:00.'
+            )
+    else:
+        if not (end_t > NIGHT_START or end_t <= NIGHT_END):
+            raise  serializers.ValidationError(
+                'Для ночного наряда окончание должно быть в промежутке после 20:00 до 08:00.'
+            )
 
 def validate_permit_holder_not_issuer(permit_holder, permit_issuer):
     if permit_holder == permit_issuer:

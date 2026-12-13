@@ -154,7 +154,6 @@ class WorkPermitAdmin(admin.ModelAdmin):
             'responsible_manager',
             'permit_approver',
             'work_location',
-            'work_location',
             'work_description',
             'work_start_datetime',
             'work_end_datetime',

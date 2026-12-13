@@ -39,3 +39,11 @@ class AirQualityParametersEmptyError(Exception):
 
 class AirAnalysisAbsentError(Exception):
    pass
+
+
+class ExtensionLimitExceededError(Exception):
+   pass
+
+
+class ExtensionWindowMissedError(Exception):
+   pass

@@ -24,7 +24,8 @@ from workpermit.models import (
     SignedParameters,
     MemberOfAnotherDepartment,
     CustomUser,
-    AirQualityParameters
+    AirQualityParameters,
+    Extension
 )
 
 from api.validators import (
@@ -39,14 +40,24 @@ from api.validators import (
     validate_safety_services_user,
     validate_air_analysis_mandatory,
     validate_user_role_fers,
+    validate_user_role_grs,
     validate_no_intersection,
+    validate_shift_window
 )
-from api.exception import UniqueNumberError,CrewCompositionError
+from api.exception import (
+    UniqueNumberError,
+    CrewCompositionError,
+    WorkPermitUpdateStatusError
+)
 from workpermit.utils.services import (
     create_work_permit_with_crew, 
     update_work_permit
 )
-from workpermit.errors import NumberWorkPermitError, CrewCompositionWorkPermitError
+from workpermit.errors import (
+    NumberWorkPermitError,
+    CrewCompositionWorkPermitError,
+    StatusWorkPermitError
+)
 
 User = get_user_model()
 
@@ -370,6 +381,12 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         validate_user_role_fers(fers_user)
         return fers_user
 
+    def validate_grs_user(self, grs_user):
+        validate_user_role_grs(grs_user)
+        return grs_user
+
+    # здесь надо проверка что ЛАБОРАНТ,ПАСЧ,ГСС пользователи активны 
+
     def validate(self, data): # здесь надо разобраться откуда берутся 
         def get_value(field): # отличие data['поле'] и data.get('поле') и self.instance.поле
             if field in data:
@@ -378,14 +395,30 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
                 return getattr(self.instance, field)
             return None
 
-        def get_users_ids(field):
+        # def get_users_ids(field):
+        #     if field in data:
+        #         return {item['user'].id for item in data[field]}
+        #     if self.instance is not None:
+        #         return set(
+        #             getattr(self.instance, field).filter(
+        #     extension__isnull=True).values_list('user_id', flat=True)
+        #         )
+        #     return set()
+        def get_users_ids(field, existing_qs=None):
             if field in data:
                 return {item['user'].id for item in data[field]}
-            if self.instance is not None:
-                return set(
-                    getattr(self.instance, field).values_list('user_id', flat=True)
-                )
+            if existing_qs is not None:
+                return set(existing_qs.values_list('user_id', flat=True))
             return set()
+
+        crew_qs = (
+            self.instance.crew_compositions.filter(extension__isnull=True)
+            if self.instance else None
+        )
+        another_dept_qs = (
+            self.instance.member_another_departments.filter(extension__isnull=True)
+            if self.instance else None
+        )
     
         start_datetime = get_value('work_start_datetime')
         end_datetime = get_value('work_end_datetime')
@@ -402,13 +435,16 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
         air_analysis_mandatory = get_value('air_analysis_mandatory')
         laboratory_technician = get_value('laboratory_technician')
         member_another_department_mandatory = get_value('member_another_department_mandatory')
-        member_another_department_set = get_users_ids('member_another_departments')
-        crew_composition_set = get_users_ids('crew_compositions')
+        # member_another_department_set = get_users_ids('member_another_departments')
+        # crew_composition_set = get_users_ids('crew_compositions')
+        member_another_department_set = get_users_ids('member_another_departments', another_dept_qs)
+        crew_composition_set = get_users_ids('crew_compositions', crew_qs)
 
         validate_membership(department, organization, 'organization')
         validate_membership(section, department, 'department')
         validate_start_datetime_not_in_past(data, start_datetime)
         validate_end_date_after_start_date(end_datetime, start_datetime)
+        validate_shift_window(start_datetime, end_datetime)
         validate_permit_holder_not_issuer(permit_holder, permit_issuer)
         validate_mandatory_safety_services(work_type, fers_mandatory, 'fers_mandatory')
         validate_mandatory_safety_services(work_type, grs_mandatory, 'grs_mandatory')
@@ -442,6 +478,8 @@ class WorkPermitCreateUpdateSerializer(serializers.ModelSerializer):
             return update_work_permit(validated_data=validated_data, instance=instance)
         except CrewCompositionWorkPermitError as error:
             raise CrewCompositionError() from error
+        except StatusWorkPermitError as error:
+            raise WorkPermitUpdateStatusError() from error
 
 
 class SignedParametersSerializer(serializers.ModelSerializer):
@@ -512,7 +550,70 @@ class EnterAirAnalysisSerializer(serializers.Serializer):
     #     pass
 
 
+class ExtensionSerializer(serializers.ModelSerializer):
+    """Сериализатор продление наряд-допуска."""
 
+    crew_compositions = CrewCompositionSerializer(many=True, allow_empty=False)
+    member_another_departments = MemberOfAnotherDepartmentSerializer(
+        many=True, required=False
+    )
+
+    class Meta:
+        """Мета-класс для настройки сериализатора ExtensionSerializer."""
+        model = Extension
+        fields = (
+            'id',
+            'work_permit',
+            'laboratory_technician',
+            'number',
+            'work_start_datetime',
+            'work_end_datetime',
+            'crew_compositions',
+            'member_another_departments',
+
+        )
+        read_only_fields = (
+            'id',
+            'work_permit',
+            'number',
+            'work_start_datetime',
+            'work_end_datetime',
+        )
+
+    def validate_laboratory_technician(self, laboratory_technician):
+        validate_user_is_active(laboratory_technician)
+        return laboratory_technician
+
+    def validate_crew_compositions(self, value):
+        validate_no_duplicate_users(value, 'Член бригады')
+        return value
+
+    def validate_member_another_departments(self, value):
+        validate_no_duplicate_users(value, 'Член другого отдела')
+        return value
+
+    def create(self, validated_data):
+        pass
+
+    def update(self, instance, validated_data):
+       pass
+    
+
+    # def validate(self, data):
+    #     def get_value(field):
+    #         if field in data:
+    #             return data[field]
+    #         if self.instance is not None:
+    #             return getattr(self.instance, field)
+    #         return None
+
+    #     start_datetime = get_value('work_start_datetime')
+    #     end_datetime = get_value('work_end_datetime')
+
+    #     validate_start_datetime_not_in_past(data, start_datetime)
+    #     validate_end_date_after_start_date(end_datetime, start_datetime)
+
+        #return data
 
 
 
