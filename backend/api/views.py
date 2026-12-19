@@ -45,7 +45,8 @@ from workpermit.utils.services import (
     create_task_signature,
     sign_task,
     entry_of_analysis_results,
-    extend_work_permit
+    extend_work_permit,
+    update_work_permit_extension
 )
 from workpermit.errors import (
     StatusWorkPermitError,
@@ -56,7 +57,8 @@ from workpermit.errors import (
     AirQualityParametersEmptyError,
     AirAnalysisAbsentError,
     ExtensionLimitExceededError,
-    ExtensionWindowMissedError
+    ExtensionWindowMissedError,
+    ExtensionConsistencyError
 )
 from api.exception import (
     WorkPermitStatusError,
@@ -67,7 +69,8 @@ from api.exception import (
     EmptyAirQualityParametersError,
     AnalysisAbsentAirError,
     LimitExceededExtensionError,
-    WindowMissedExtensionError
+    WindowMissedExtensionError,
+    ConsistencyExtensionError
 )
 
 
@@ -336,6 +339,19 @@ class WorkPermitViewSet(viewsets.ModelViewSet):
             raise WorkPermitStatusError() from error
         serializer = self.get_serializer(extensions)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    
+    @extend_the_work_permit.mapping.patch
+    def update_the_work_permit_extension(self, request, pk=None):
+        work_permit = self.get_object()
+        serializer = self.get_serializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            update_work_permit_extension(work_permit)
+        except ExtensionConsistencyError as error:
+            raise ConsistencyExtensionError from error
+        except StatusWorkPermitError as error:
+            raise WorkPermitStatusError() from error
 
         
 

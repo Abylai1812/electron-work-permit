@@ -27,7 +27,8 @@ from workpermit.errors import (
     AirAnalysisConsistencyError,
     AirQualityParametersEmptyError,
     AirAnalysisAbsentError,
-    ExtensionWindowMissedError
+    ExtensionWindowMissedError,
+    ExtensionConsistencyError
 )
 from workpermit.utils.datetime_utils import get_next_window
 
@@ -57,11 +58,12 @@ def create_crew_compositions_set(work_permit, crew_compositions, extension=None)
     CrewComposition.objects.bulk_create(crew_compositions_list)
 
 # Функция повторяет что выше надо их переписать чтобы не было повторений
-def create_member_another_department_set(work_permit, member_another_departments): 
+def create_member_another_department_set(work_permit, member_another_departments, extension=None): 
     member_another_department_list = [
         MemberOfAnotherDepartment(
             user=item['user'],
             work_permit=work_permit,
+            extension=extension,
             **get_data_users(item['user']),
         ) for item in member_another_departments
     ]
@@ -104,7 +106,6 @@ def create_work_permit_with_crew(validated_data):
                 continue
             raise NumberWorkPermitError('Ошибка! Номер занят для создание!') from exc
 
-
 def update_crew(instance, validated_data, crew):
     crew_compositions_data = validated_data.pop(crew, None)
     crews = getattr(instance, crew)
@@ -121,6 +122,9 @@ def update_crew(instance, validated_data, crew):
         ]
         return crew_composition_append_data
     return []
+
+def update_crew_extension(last_ext, new_ext, user, crew):
+    pass
     
 def update_work_permit(validated_data, instance):
     try:
@@ -349,9 +353,34 @@ def extend_work_permit(work_permit):
                 number=extensions_count+1
             )       
         )
+        crews = CrewComposition.objects.filter(
+            work_permit=work_permit,
+            extension=source_extension,
+        ).select_related('user')
+        crew_data = [{'user': crew.user} for crew in crews]
 
+        another_departments = MemberOfAnotherDepartment.objects.filter(
+            work_permit=work_permit,
+            extension=source_extension,
+        ).select_related('user')
+        another_data = [{'user': another.user} for another in another_departments]
 
+        create_crew_compositions_set(work_permit, crew_data, extension)
+        create_member_another_department_set(work_permit, another_data, extension)
 
+        return extension
 
-
-
+def update_work_permit_extension(work_permit, crew_compositions=None, member_another_departments=None):
+    status = WorkPermit.StatusWorkPermit
+    with transaction.atomic():
+        work_permit = WorkPermit.objects.select_for_update().get(id=work_permit.id)
+        if work_permit.status != status.EXTENSION:
+            raise StatusWorkPermitError('Ошибка! Статус наряда не соответсвует ожидаемому.')
+        try:
+            last_ext = Extension.objects.filter(work_permit=work_permit).latest('number')
+        except Extension.DoesNotExist as error:
+            raise ExtensionConsistencyError(
+                'Нарушена целостность данных: не найдено предыдущее продление для наряда.'
+            ) from error
+        
+        

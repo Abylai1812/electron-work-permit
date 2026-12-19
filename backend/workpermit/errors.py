@@ -47,3 +47,7 @@ class ExtensionLimitExceededError(Exception):
 
 class ExtensionWindowMissedError(Exception):
    pass
+
+
+class ExtensionConsistencyError(Exception):
+   pass

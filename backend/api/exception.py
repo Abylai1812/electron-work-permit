@@ -68,6 +68,11 @@ class WindowMissedExtensionError(APIException):
     default_detail = ('Ошибка! Время начала следующей смены уже наступило или прошло. '
     'Продление невозможно — наряд-допуск необходимо закрыть.')
 
+
+class ConsistencyExtensionError(APIException):
+    status_code = 409
+    default_detail = 'Нарушена согласованность данных: не найдено предыдущее продление для наряда.'
+
    
 
     
